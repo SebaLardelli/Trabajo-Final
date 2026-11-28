@@ -210,7 +210,7 @@ export const Chat = () => {
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
             {message.role === "assistant" ? (
-              <div className="overflow-x-auto text-sm [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
+              <div className="overflow-x-auto text-sm [&_li]:mt-1 [&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5">
                 <Markdown remarkPlugins={[remarkGfm]}>{message.text || (pending ? "…" : "")}</Markdown>
               </div>
             ) : (
