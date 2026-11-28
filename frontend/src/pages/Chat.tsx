@@ -197,7 +197,10 @@ export const Chat = () => {
             <input className="field font-normal" value={title} placeholder="Título" onChange={(event) => setTitle(event.target.value)} />
             <input className="field font-normal" value={author} placeholder="Autor" onChange={(event) => setAuthor(event.target.value)} />
             <input className="field font-normal" type="number" min={1} value={pages} placeholder="Páginas" onChange={(event) => setPages(event.target.value)} />
-            <input className="field font-normal" type="number" min={0} max={99} value={copies} placeholder="Ejemplares" aria-label="Ejemplares totales" onChange={(event) => setCopies(Number(event.target.value))} />
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Ejemplares totales
+              <input className="field font-normal" type="number" min={0} max={99} value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
+            </label>
             <input className="field font-normal" type="date" value={publishedAt} aria-label="Fecha de publicación" onChange={(event) => setPublishedAt(event.target.value)} />
             <select className="field font-normal" value={faculty} onChange={(event) => { setFaculty(event.target.value); setCareer(""); }} aria-label="Facultad">
               <option value="">Elegí la facultad</option>
