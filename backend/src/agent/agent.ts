@@ -25,11 +25,12 @@ export async function* streamAgent(
     { streamMode: ["messages", "updates"], recursionLimit: 10, signal, context },
   );
 
+  let answer = "";
   for await (const part of stream) {
     const [mode, payload] = part as [string, unknown];
     if (mode === "messages") {
       const [chunk] = payload as [{ type?: string; text?: string }];
-      if (chunk?.type === "ai" && chunk.text) yield { type: "token", text: chunk.text };
+      if (chunk?.type === "ai" && chunk.text) answer += chunk.text;
       continue;
     }
     const updates = payload as Record<string, { messages?: { tool_calls?: { name: string; args: unknown }[] }[] }>;
@@ -37,11 +38,17 @@ export async function* streamAgent(
       for (const msg of update?.messages ?? []) {
         for (const call of msg.tool_calls ?? []) {
           turns += 1;
+          answer = "";
           console.info(`[④ agent] vuelta ${turns}: el LLM pide la tool "${call.name}" con args ${JSON.stringify(call.args)}`);
           yield { type: "tool", name: call.name, args: call.args };
         }
       }
     }
   }
+  const visible = answer
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/^\s*(list_books|get_book|list_loans|create_book|add_copies|delete_book)\b.*$/gim, "")
+    .trim();
+  if (visible) yield { type: "token", text: visible };
   console.info(`[④ agent] fin del loop en ${turns} tools`);
 }

@@ -28,6 +28,7 @@ export async function chat(req: Request<Record<string, string>, unknown, ChatInp
 
   try {
     for await (const event of streamAgent(req.body.message, context, abort.signal)) {
+      if (event.type === "tool") continue;
       res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     }
     res.write("event: done\ndata: {}\n\n");

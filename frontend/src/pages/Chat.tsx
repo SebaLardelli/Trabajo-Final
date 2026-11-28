@@ -7,27 +7,16 @@ import { getErrorMessage } from "../lib/api";
 import { readSSE } from "../lib/sse";
 import { listBooks } from "../services/books";
 
-type ToolCall = { name: string; args: unknown };
-type ChatMessage = { role: "user" | "assistant"; text: string; tools: ToolCall[] };
+type ChatMessage = { role: "user" | "assistant"; text: string };
 
 type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar";
 type StockBook = { id: string; title: string; copies: number };
-
-const TOOL_LABELS: Record<string, string> = {
-  list_books: "Buscando en el catálogo…",
-  get_book: "Abriendo el libro…",
-  list_loans: "Revisando los préstamos…",
-  create_book: "Registrando el libro…",
-  add_copies: "Sumando ejemplares…",
-  delete_book: "Eliminando el libro…",
-};
 
 export const Chat = () => {
   const { data: session } = useSession();
   const isAdmin = session?.user.role === "admin";
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [abort, setAbort] = useState<AbortController | null>(null);
@@ -89,8 +78,7 @@ export const Chat = () => {
       : text;
     setDraft("");
     setError("");
-    setStatus("");
-    setMessages((prev) => [...prev, { role: "user", text, tools: [] }, { role: "assistant", text: "", tools: [] }]);
+    setMessages((prev) => [...prev, { role: "user", text }, { role: "assistant", text: "" }]);
     const controller = new AbortController();
     setAbort(controller);
     setPending(true);
@@ -111,11 +99,6 @@ export const Chat = () => {
         throw new Error(body?.error?.message ?? "No se pudo consultar al asistente");
       }
       await readSSE(response, ({ event: kind, data }) => {
-        if (kind === "tool") {
-          const name = String(data.name ?? "");
-          setStatus(TOOL_LABELS[name] ?? "Consultando…");
-          updateAssistant((message) => ({ ...message, tools: [...message.tools, { name, args: data.args }] }));
-        }
         if (kind === "token") {
           updateAssistant((message) => ({ ...message, text: message.text + String(data.text ?? "") }));
         }
@@ -127,7 +110,6 @@ export const Chat = () => {
       }
     } finally {
       setPending(false);
-      setStatus("");
       setAbort(null);
     }
   }
@@ -219,17 +201,6 @@ export const Chat = () => {
       <div className="flex flex-1 flex-col gap-3">
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
-            {message.role === "assistant" && message.tools.length > 0 && (
-              <p className="mb-2 text-xs text-muted">
-                {message.tools.map((tool) => {
-                  const args = tool.args && typeof tool.args === "object"
-                    ? Object.fromEntries(Object.entries(tool.args as Record<string, unknown>).filter(([key]) => key !== "id"))
-                    : {};
-                  const shown = JSON.stringify(args);
-                  return shown === "{}" ? tool.name : `${tool.name}(${shown})`;
-                }).join(" · ")}
-              </p>
-            )}
             {message.role === "assistant" ? (
               <div className="overflow-x-auto text-sm [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
                 <Markdown remarkPlugins={[remarkGfm]}>{message.text || (pending ? "…" : "")}</Markdown>
@@ -239,7 +210,6 @@ export const Chat = () => {
             )}
           </article>
         ))}
-        {status && <p className="text-sm text-muted">{status}</p>}
         {error && <p className="text-sm text-stamp">{error}</p>}
       </div>
       <form onSubmit={send} className="flex gap-2">
