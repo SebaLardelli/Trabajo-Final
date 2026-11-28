@@ -1,4 +1,4 @@
-import { createBookTool, deleteBookTool, getBookTool, listBooksTool } from "./books.tools.js";
+import { addCopiesTool, createBookTool, deleteBookTool, getBookTool, listBooksTool } from "./books.tools.js";
 import { listLoansTool } from "./loans.tools.js";
 
-export const tools = [listBooksTool, getBookTool, listLoansTool, createBookTool, deleteBookTool];
+export const tools = [listBooksTool, getBookTool, listLoansTool, createBookTool, addCopiesTool, deleteBookTool];

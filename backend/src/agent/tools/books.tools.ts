@@ -1,7 +1,7 @@
 import { tool, type ToolRuntime } from "langchain";
 import { z } from "zod";
 import { listBooksQuerySchema, createBookSchema } from "../../schemas/book.schema.js";
-import { BookError, createBook, deleteBook, getBook, listBooks } from "../../services/books.service.js";
+import { BookError, createBook, deleteBook, getBook, listBooks, updateBook } from "../../services/books.service.js";
 import { AgentContext, isAdmin } from "../context.js";
 
 function withoutNulls<T extends Record<string, unknown>>(value: T): Partial<T> {
@@ -96,6 +96,32 @@ export const createBookTool = tool(
     name: "create_book",
     description: "Registra un libro. Solo administrador. Pedí título, autor, páginas, fecha, facultad y carrera antes de llamarla.",
     schema: createBookToolSchema,
+  },
+);
+
+export const addCopiesTool = tool(
+  async ({ id, cantidad }, runtime: ToolRuntime<unknown, AgentContext>) => {
+    if (!isAdmin(runtime.context)) return "Permiso denegado: solo un administrador puede sumar ejemplares.";
+    console.info(`[⑥ tool] add_copies args ${JSON.stringify({ id, cantidad })}`);
+    try {
+      const book = await getBook(id);
+      const next = book.copies + cantidad;
+      if (next > 99) return `${book.title} tiene ${book.copies} ejemplares. No se puede pasar de 99.`;
+      const updated = await updateBook(id, { copies: next });
+      const enSala = updated.copies - updated.onLoan;
+      return `${updated.title}: ahora hay ${updated.copies} ejemplares y quedan ${enSala} en sala.`;
+    } catch (error) {
+      if (error instanceof BookError) return error.message;
+      throw error;
+    }
+  },
+  {
+    name: "add_copies",
+    description: "Suma ejemplares a un libro que ya existe. Solo administrador. El id sale de list_books. Si hay más de un título parecido, no la llames: hay que preguntar cuál.",
+    schema: z.object({
+      id: z.string().describe("Id del libro"),
+      cantidad: z.number().int().min(1).max(99).describe("Cuántos ejemplares sumar"),
+    }),
   },
 );
 

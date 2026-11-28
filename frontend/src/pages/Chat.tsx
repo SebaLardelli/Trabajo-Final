@@ -1,20 +1,36 @@
 import { useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useSession } from "../lib/auth-client";
 import { readSSE } from "../lib/sse";
 
 type ToolCall = { name: string; args: unknown };
 type ChatMessage = { role: "user" | "assistant"; text: string; tools: ToolCall[] };
+
+const QUESTIONS = [
+  "¿Cuántos libros de Sistemas hay en sala?",
+  "¿Qué libros de Francis D. K. Ching hay?",
+  "¿Cuáles son mis préstamos?",
+];
+
+const ADMIN_ACTIONS = [
+  "Sumá 2 ejemplares de Saber ver la arquitectura.",
+  "Registrá el libro Arte de proyectar, de Ernst Neufert, 568 páginas, publicado el 2012-01-01, facultad Arquitectura, carrera Arquitectura.",
+  "Eliminá el libro [título]. Si hay más de uno, no borres: preguntame cuál.",
+];
 
 const TOOL_LABELS: Record<string, string> = {
   list_books: "Buscando en el catálogo…",
   get_book: "Abriendo el libro…",
   list_loans: "Revisando los préstamos…",
   create_book: "Registrando el libro…",
+  add_copies: "Sumando ejemplares…",
   delete_book: "Eliminando el libro…",
 };
 
 export const Chat = () => {
+  const { data: session } = useSession();
+  const isAdmin = session?.user.role === "admin";
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [status, setStatus] = useState("");
@@ -78,7 +94,29 @@ export const Chat = () => {
         <p className="mt-1 text-sm text-muted">Preguntá por el catálogo y por los préstamos. Cada pregunta es independiente.</p>
       </header>
       <div className="flex flex-1 flex-col gap-3">
-        {messages.length === 0 && <p className="text-sm text-muted">Por ejemplo: ¿cuántos libros de Sistemas hay en sala?</p>}
+        {messages.length === 0 && (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted">Tocá una frase para dejarla en el campo. Cada pregunta se manda sola.</p>
+            <div className="flex flex-col gap-2">
+              {QUESTIONS.map((prompt) => (
+                <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
+                  {prompt}
+                </button>
+              ))}
+            </div>
+            {isAdmin && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium text-ink">Solo administrador</p>
+                {ADMIN_ACTIONS.map((prompt) => (
+                  <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="text-sm text-muted">No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
+          </div>
+        )}
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
             {message.role === "assistant" && message.tools.length > 0 && (
