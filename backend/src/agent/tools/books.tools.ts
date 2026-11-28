@@ -68,6 +68,16 @@ export const getBookTool = tool(
   },
 );
 
+const createBookToolSchema = z.object({
+  title: z.string().trim().min(1).max(160).describe("Título"),
+  author: z.string().trim().min(1).max(120).describe("Autor"),
+  pages: z.number().int().min(1).max(20000).describe("Cantidad de páginas"),
+  publishedAt: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Fecha de publicación, AAAA-MM-DD"),
+  faculty: z.string().trim().min(1).max(80).describe("Facultad"),
+  career: z.string().trim().min(1).max(140).describe("Carrera"),
+  copies: z.number().int().min(0).max(99).optional().describe("Cantidad de ejemplares. Si no se indica, es 1"),
+});
+
 export const createBookTool = tool(
   async (args, runtime: ToolRuntime<unknown, AgentContext>) => {
     if (!isAdmin(runtime.context)) return "Permiso denegado: solo un administrador puede registrar libros.";
@@ -85,7 +95,7 @@ export const createBookTool = tool(
   {
     name: "create_book",
     description: "Registra un libro. Solo administrador. Pedí título, autor, páginas, fecha, facultad y carrera antes de llamarla.",
-    schema: createBookSchema,
+    schema: createBookToolSchema,
   },
 );
 

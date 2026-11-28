@@ -1,15 +1,23 @@
 # Biblioteca UAI
 
-Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana. El backend expone un CRUD en `/api/books` y Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React que habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción).
+Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana, sede Rosario. El backend expone el CRUD de libros y de préstamos. Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React que habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción). Un asistente, con LangChain y Groq, consulta esos mismos datos por herramientas.
 
-La entidad es **libro**, con título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano).
+Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano). **Préstamo**: lector, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
+
+## Integrantes
+
+| Integrante | Modelos |
+|---|---|
+| SebaLardelli | Libro y préstamo |
 
 ## URLs
 
 | Servicio | URL |
 |---|---|
-| Frontend (Render Static Site) | https://trabajo-practico-2-1.onrender.com |
-| Backend (Render Web Service) | https://trabajo-practico-2.onrender.com |
+| Frontend (Render Static Site) | https://trabajo-final-1-is5j.onrender.com |
+| API, mismo origen | https://trabajo-final-1-is5j.onrender.com/api |
+
+El navegador no llama al backend por su propia URL. El Static Site reescribe `/api/*` hacia el Web Service de este repositorio.
 
 ## Cómo correrlo en local
 
@@ -62,8 +70,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 | `GROQ_API_KEY` | Clave del asistente. Solo en el backend. Sin ella el servidor no arranca. |
 | `GROQ_MODEL` | Modelo de Groq con tool calling. Si falta, usa `openai/gpt-oss-20b`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Correo de los avisos. Si quedan vacías, el aviso igual se guarda en la app. |
-| `GROQ_API_KEY` | Clave del asistente. Solo en el backend. Sin ella el servidor no arranca. |
-| `GROQ_MODEL` | Modelo de Groq con tool calling. Si falta, usa `openai/gpt-oss-20b`. |
 
 Callback de GitHub: `{BETTER_AUTH_URL}/api/auth/callback/github`. Hacen falta dos OAuth Apps, una para local y otra para producción, porque GitHub acepta una sola callback por app.
 
@@ -96,6 +102,7 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 | POST | `/api/auth/admin/set-role` | admin |
 | POST | `/api/auth/admin/list-user-sessions` | admin |
 | POST | `/api/auth/admin/revoke-user-session` | admin |
+| POST | `/api/agent/chat` | sesión. Respuesta SSE del asistente |
 
 `GET /api/books` acepta `search`, `available` (`true` o `false`), `faculty`, `career`, `page` y `limit`.
 
@@ -105,7 +112,7 @@ Un alumno puede retirar hasta 3 libros, de cualquier carrera. Si tiene uno venci
 
 ## Quién entra
 
-El administrador está fijo. No se registra y no se le puede sacar el rol. Al iniciar sesión entra al panel (`/admin`) y solo ve ese panel: libros, préstamos, lectores y sesiones. No usa el catálogo ni alquila.
+El administrador está fijo. No se registra y no se le puede sacar el rol. Al iniciar sesión entra al panel (`/admin`) y solo ve ese panel: libros, préstamos, lectores, sesiones y el asistente. No usa el catálogo ni alquila. El alumno entra al asistente por `/chat`.
 
 | Rol | Email | Contraseña |
 |---|---|---|
@@ -122,16 +129,16 @@ Todo usuario que se registra recibe el rol `user` (en la app se lo llama "alumno
 ## Deploy en Render
 
 1. En Atlas, Network Access → Add IP Address → `0.0.0.0/0`. Las IPs de Render cambian, no se pueden listar.
-2. Backend, New → Web Service. Root Directory `backend`. Build: `npm install --include=dev && npm run build`. Start: `npm start`. Variables: `NODE_ENV=production`, `NODE_VERSION=22`, `MONGODB_URI`, un `BETTER_AUTH_SECRET` nuevo, `BETTER_AUTH_URL` con la URL del frontend nuevo, los GitHub de la OAuth App de ese frontend, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` y `GROQ_API_KEY`.
+2. Backend, New → Web Service, con este repositorio. Root Directory `backend`. Build: `npm install --include=dev && npm run build`. Start: `npm start`. Variables: `NODE_ENV=production`, `NODE_VERSION=22`, `MONGODB_URI`, un `BETTER_AUTH_SECRET` nuevo, `BETTER_AUTH_URL=https://trabajo-final-1-is5j.onrender.com`, los GitHub de la OAuth App de ese frontend, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `GROQ_API_KEY` y `GROQ_MODEL=openai/gpt-oss-20b`.
 3. Frontend, New → Static Site. Root Directory `frontend`. Build: `npm install && npm run build`. Publish Directory `dist`. `NODE_VERSION=22`.
-4. Rewrites del Static Site, en este orden:
+4. Rewrites del Static Site, en este orden. El destino de `/api/*` es la URL del Web Service del paso 2, no la de otro trabajo:
 
 | Source | Destination | Action |
 |---|---|---|
-| `/api/*` | `https://trabajo-practico-2.onrender.com/api/*` | Rewrite |
+| `/api/*` | `https://<web-service-del-final>.onrender.com/api/*` | Rewrite |
 | `/*` | `/index.html` | Rewrite |
 
-5. Verificar `https://trabajo-practico-2.onrender.com/api/auth/ok` → `{ "ok": true }`.
-6. Probar el login con GitHub desde la URL del frontend, no desde la del backend.
+5. Verificar `https://trabajo-final-1-is5j.onrender.com/api/auth/ok` → `{ "ok": true }`.
+6. Probar el login con GitHub y con Google desde la URL del frontend. Los callbacks son `https://trabajo-final-1-is5j.onrender.com/api/auth/callback/github` y `https://trabajo-final-1-is5j.onrender.com/api/auth/callback/google`.
 
 En el plan gratuito de Render el backend se apaga si pasa un rato sin visitas. La primera vez que alguien entra después puede tardar cerca de un minuto en cargar.
