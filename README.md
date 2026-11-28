@@ -2,7 +2,7 @@
 
 Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana, sede Rosario. El backend expone el CRUD de libros y de préstamos. Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React que habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción). Un asistente, con LangChain y Groq, consulta esos mismos datos por herramientas.
 
-Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano). **Préstamo**: lector, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
+Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano). **Préstamo**: alumno, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
 
 ## Integrantes
 
@@ -88,7 +88,7 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 | PATCH | `/api/books/:id/loan` | sesión, con las reglas de préstamo |
 | GET | `/api/loans` | admin |
 | GET | `/api/loans/mine` | sesión |
-| POST | `/api/loans` | sesión. El admin puede asignarlo a otro lector |
+| POST | `/api/loans` | sesión. El admin puede asignarlo a otro alumno |
 | PATCH | `/api/loans/:id` | admin (fechas) |
 | POST | `/api/loans/:id/return` | dueño del préstamo o admin |
 | GET | `/api/notices` | sesión |
@@ -112,7 +112,7 @@ Un alumno puede retirar hasta 3 libros, de cualquier carrera. Si tiene uno venci
 
 ## Quién entra
 
-El administrador está fijo. No se registra y no se le puede sacar el rol. Al iniciar sesión entra al panel (`/admin`) y solo ve ese panel: libros, préstamos, lectores, sesiones y el asistente. No usa el catálogo ni alquila. El alumno entra al asistente por `/chat`.
+El administrador está fijo. No se registra y no se le puede sacar el rol. Al iniciar sesión entra al panel (`/admin`) y solo ve ese panel: libros, préstamos, alumnos, sesiones y el asistente. No usa el catálogo ni alquila. El alumno entra al asistente por `/chat`.
 
 | Rol | Email | Contraseña |
 |---|---|---|

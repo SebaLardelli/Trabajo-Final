@@ -95,9 +95,9 @@ export async function createLoan(req: Request<Record<string, string>, unknown, C
     const actorIsAdmin = actor.role === "admin";
     let reader = actor;
     if (req.body.userId && req.body.userId !== actor.id) {
-      if (!actorIsAdmin) throw new LoanError(403, "Solo un administrador puede cargar el préstamo de otro lector.");
+      if (!actorIsAdmin) throw new LoanError(403, "Solo un administrador puede cargar el préstamo de otro alumno.");
       const found = await findReader(req.body.userId);
-      if (!found) throw new LoanError(404, "No encontramos a ese lector.");
+      if (!found) throw new LoanError(404, "No encontramos a ese alumno.");
       reader = found;
     }
     const loan = await borrowBook({

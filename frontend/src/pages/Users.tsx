@@ -53,7 +53,7 @@ export const Users = () => {
 
   return (
     <section>
-      <h1 className="text-3xl font-semibold tracking-tight">Lectores</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Alumnos</h1>
       <p className="mt-2 mb-6 text-sm text-muted">
         El administrador de la biblioteca es una cuenta fija. El resto se registra como alumno y elige su carrera.
       </p>
@@ -67,11 +67,11 @@ export const Users = () => {
               <div>
                 <p className="font-medium">{user.name}</p>
                 <p className="text-sm text-ink/60">
-                  {user.email} · {user.career ?? "Sin carrera"} · {isFixed ? "admin fijo" : (user.role ?? "user")}
+                  {user.email} · {user.career ?? "Sin carrera"} · {isFixed ? "admin fijo" : user.role === "admin" ? "admin" : "alumno"}
                 </p>
               </div>
               <button type="button" className="btn-ghost text-sm" disabled={isSelf || isFixed || pendingId === user.id} onClick={() => void changeRole(user)}>
-                {isFixed ? "Cuenta fija" : isSelf ? "Tu cuenta" : user.role === "admin" ? "Pasar a user" : "Pasar a admin"}
+                {isFixed ? "Cuenta fija" : isSelf ? "Tu cuenta" : user.role === "admin" ? "Pasar a alumno" : "Pasar a admin"}
               </button>
             </li>
           );

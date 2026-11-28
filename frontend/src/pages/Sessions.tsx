@@ -112,7 +112,7 @@ export const Sessions = () => {
       </p>
       {error && <p className="mb-4 alert">{error}</p>}
       <label className="mb-4 block max-w-md text-sm">
-        <span className="mb-1 block text-muted">Lector</span>
+        <span className="mb-1 block text-muted">Alumno</span>
         <select className="field" value={userId} onChange={(event) => setUserId(event.target.value)}>
           {users.map((user) => (
             <option key={user.id} value={user.id}>

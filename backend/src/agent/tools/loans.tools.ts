@@ -7,7 +7,7 @@ export const listLoansTool = tool(
   async (args, runtime: ToolRuntime<unknown, AgentContext>) => {
     const admin = isAdmin(runtime.context);
     const userId = admin ? undefined : runtime.context?.user.id;
-    if (!admin && !userId) return "No se pudo identificar al lector.";
+    if (!admin && !userId) return "No se pudo identificar al alumno.";
     const status = args.status ?? undefined;
     console.info(`[⑥ tool] list_loans args ${JSON.stringify({ status, propio: !admin })}`);
     const { data, meta } = await listLoans({ status, userId, page: 1, limit: 20 });
@@ -17,7 +17,7 @@ export const listLoansTool = tool(
       desde: loan.startDate,
       hasta: loan.dueDate,
       devuelto: loan.returnedAt ? loan.returnedAt.slice(0, 10) : "",
-      ...(admin ? { lector: loan.userName, correo: loan.userEmail, carrera: loan.userCareer } : {}),
+      ...(admin ? { alumno: loan.userName, correo: loan.userEmail, carrera: loan.userCareer } : {}),
     }));
     return JSON.stringify({ total: meta.total, mostrados: loans.length, prestamos: loans });
   },

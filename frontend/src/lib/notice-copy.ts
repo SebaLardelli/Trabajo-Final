@@ -9,7 +9,7 @@ function dayIn(text: string): string | undefined {
   return text.match(/\d{2}\/\d{2}\/\d{4}/)?.[0];
 }
 
-/** El texto guardado puede nombrar el libro. En pantalla se arma de nuevo, solo para el lector. */
+/** El texto guardado puede nombrar el libro. En pantalla se arma de nuevo, solo para el alumno. */
 export function speakNotice(kind: string, stored = ""): SpokenNotice {
   const date = dayIn(stored);
   const late = /fuera de plazo|ya había pasado/i.test(stored);

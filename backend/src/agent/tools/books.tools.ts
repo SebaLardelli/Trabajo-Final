@@ -94,7 +94,7 @@ export const createBookTool = tool(
   },
   {
     name: "create_book",
-    description: "Registra un libro. Solo administrador. Pedí título, autor, páginas, fecha, facultad y carrera antes de llamarla.",
+    description: "Registra un libro. Solo administrador. Pedí título, autor, páginas, fecha, facultad, carrera y ejemplares en total antes de llamarla. Los ejemplares son el stock inicial.",
     schema: createBookToolSchema,
   },
 );

@@ -39,6 +39,7 @@ export const Chat = () => {
   const [author, setAuthor] = useState("");
   const [title, setTitle] = useState("");
   const [pages, setPages] = useState("");
+  const [copies, setCopies] = useState(1);
   const [publishedAt, setPublishedAt] = useState("");
   const [faculty, setFaculty] = useState("");
   const [stockNote, setStockNote] = useState("");
@@ -61,14 +62,14 @@ export const Chat = () => {
     }
   }
 
-  function questionFor(next: Action, chosen = book, copies = amount): string {
-    if (next === "prestamos") return "¿Cuáles son mis préstamos?";
+  function questionFor(next: Action, chosen = book, added = amount): string {
+    if (next === "prestamos") return isAdmin ? "¿Qué préstamos tienen los alumnos?" : "¿Cuáles son mis préstamos?";
     if (next === "sala" && career) return `¿Cuántos libros de ${career} hay en sala?`;
     if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
-    if (next === "sumar" && chosen && copies >= 1) return `Sumá ${copies} ejemplares del libro "${chosen.title}" (id ${chosen.id}).`;
-    if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}" (id ${chosen.id}). Si no es ese, no borres.`;
-    if (next === "registrar" && title.trim() && author.trim() && pages && publishedAt && faculty && career) {
-      return `Registrá el libro ${title.trim()}, de ${author.trim()}, ${pages} páginas, publicado el ${publishedAt}, facultad ${faculty}, carrera ${career}.`;
+    if (next === "sumar" && chosen && added >= 1) return `Sumá ${added} ejemplares del libro "${chosen.title}".`;
+    if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}". Si no es ese, no borres.`;
+    if (next === "registrar" && title.trim() && author.trim() && pages && publishedAt && faculty && career && copies >= 0 && copies <= 99) {
+      return `Registrá el libro ${title.trim()}, de ${author.trim()}, ${pages} páginas, publicado el ${publishedAt}, facultad ${faculty}, carrera ${career}, con ${copies} ejemplares en total.`;
     }
     return "";
   }
@@ -83,6 +84,9 @@ export const Chat = () => {
     event.preventDefault();
     const text = draft.trim();
     if (!text || pending) return;
+    const reference = (action === "sumar" || action === "eliminar") && book
+      ? `${text}\n\nReferencia interna, no la menciones ni la copies: id=${book.id}`
+      : text;
     setDraft("");
     setError("");
     setStatus("");
@@ -99,7 +103,7 @@ export const Chat = () => {
       const response = await fetch("/api/agent/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: reference }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -139,7 +143,7 @@ export const Chat = () => {
             <option value="">Elegí una acción</option>
             <option value="sala">Libros en sala de una carrera</option>
             <option value="autor">Libros de un autor</option>
-            <option value="prestamos">Mis préstamos</option>
+            <option value="prestamos">{isAdmin ? "Préstamos de los alumnos" : "Mis préstamos"}</option>
             {isAdmin && <option value="sumar">Sumar ejemplares</option>}
             {isAdmin && <option value="eliminar">Eliminar un libro</option>}
             {isAdmin && <option value="registrar">Registrar un libro</option>}
@@ -193,6 +197,7 @@ export const Chat = () => {
             <input className="field font-normal" value={title} placeholder="Título" onChange={(event) => setTitle(event.target.value)} />
             <input className="field font-normal" value={author} placeholder="Autor" onChange={(event) => setAuthor(event.target.value)} />
             <input className="field font-normal" type="number" min={1} value={pages} placeholder="Páginas" onChange={(event) => setPages(event.target.value)} />
+            <input className="field font-normal" type="number" min={0} max={99} value={copies} placeholder="Ejemplares" aria-label="Ejemplares totales" onChange={(event) => setCopies(Number(event.target.value))} />
             <input className="field font-normal" type="date" value={publishedAt} aria-label="Fecha de publicación" onChange={(event) => setPublishedAt(event.target.value)} />
             <select className="field font-normal" value={faculty} onChange={(event) => { setFaculty(event.target.value); setCareer(""); }} aria-label="Facultad">
               <option value="">Elegí la facultad</option>
@@ -213,7 +218,13 @@ export const Chat = () => {
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
             {message.role === "assistant" && message.tools.length > 0 && (
               <p className="mb-2 text-xs text-muted">
-                {message.tools.map((tool) => `${tool.name}(${JSON.stringify(tool.args ?? {})})`).join(" · ")}
+                {message.tools.map((tool) => {
+                  const args = tool.args && typeof tool.args === "object"
+                    ? Object.fromEntries(Object.entries(tool.args as Record<string, unknown>).filter(([key]) => key !== "id"))
+                    : {};
+                  const shown = JSON.stringify(args);
+                  return shown === "{}" ? tool.name : `${tool.name}(${shown})`;
+                }).join(" · ")}
               </p>
             )}
             {message.role === "assistant" ? (

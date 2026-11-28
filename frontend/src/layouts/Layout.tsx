@@ -50,7 +50,7 @@ export const Layout = () => {
         Préstamos
       </NavLink>
       <NavLink to="/admin/usuarios" className={linkClass}>
-        Lectores
+        Alumnos
       </NavLink>
       <NavLink to="/admin/sesiones" className={linkClass}>
         Sesiones

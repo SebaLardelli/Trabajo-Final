@@ -156,7 +156,7 @@ export async function findReader(userId: string): Promise<Reader | null> {
   if (!doc || typeof doc.id !== "string") return null;
   return {
     id: doc.id,
-    name: typeof doc.name === "string" ? doc.name : "Lector",
+    name: typeof doc.name === "string" ? doc.name : "Alumno",
     email: typeof doc.email === "string" ? doc.email : "",
     role: typeof doc.role === "string" ? doc.role : null,
     career: typeof doc.career === "string" ? doc.career : null,

@@ -88,7 +88,7 @@ export const AdminLoans = () => {
     setError(null);
     setNotice(null);
     if (!readerId || !bookId) {
-      setError("Elegí un lector y un libro.");
+      setError("Elegí un alumno y un libro.");
       return;
     }
     setPending(true);
@@ -110,7 +110,7 @@ export const AdminLoans = () => {
     setPending(true);
     try {
       await updateLoanDates(loan._id, draft);
-      setNotice(`Fechas actualizadas para ${loan.title}. El lector recibe un aviso.`);
+      setNotice(`Fechas actualizadas para ${loan.title}. El alumno recibe un aviso.`);
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -145,7 +145,7 @@ export const AdminLoans = () => {
     <section>
       <h1 className="text-3xl font-semibold tracking-tight">Préstamos</h1>
       <p className="mt-2 max-w-2xl text-sm text-muted">
-        Cada lector puede llevarse hasta 3 libros. Si tiene uno vencido, no puede pedir otro hasta devolverlo. Al devolver o al vencer, le llega un aviso.
+        Cada alumno puede llevarse hasta 3 libros. Si tiene uno vencido, no puede pedir otro hasta devolverlo. Al devolver o al vencer, le llega un aviso.
       </p>
       <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {stats.map(([label, value]) => (
@@ -166,9 +166,9 @@ export const AdminLoans = () => {
         <h2 className="text-xl font-semibold">Cargar un préstamo</h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Lector
+            Alumno
             <select className="field font-normal" value={readerId} onChange={(event) => setReaderId(event.target.value)}>
-              <option value="">Elegí un lector</option>
+              <option value="">Elegí un alumno</option>
               {users.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.name} · {user.email}
@@ -239,7 +239,7 @@ export const AdminLoans = () => {
         <table className="w-full min-w-[880px] text-left text-sm">
           <thead className="text-muted">
             <tr className="border-b border-line">
-              <th className="px-4 py-3 font-medium">Lector</th>
+              <th className="px-4 py-3 font-medium">Alumno</th>
               <th className="px-4 py-3 font-medium">Libro</th>
               <th className="px-4 py-3 font-medium">Inicio</th>
               <th className="px-4 py-3 font-medium">Devolución</th>
