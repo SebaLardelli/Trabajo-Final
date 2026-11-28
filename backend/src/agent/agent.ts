@@ -1,0 +1,47 @@
+import { createAgent } from "langchain";
+import { AgentContext, agentContextSchema } from "./context.js";
+import { llm } from "./llm.js";
+import { SYSTEM_PROMPT } from "./prompts.js";
+import { tools } from "./tools/index.js";
+
+export type AgentEvent = { type: "token"; text: string } | { type: "tool"; name: string; args: unknown };
+
+const agent = createAgent({
+  model: llm,
+  tools,
+  systemPrompt: SYSTEM_PROMPT,
+  contextSchema: agentContextSchema,
+});
+
+export async function* streamAgent(
+  message: string,
+  context: AgentContext,
+  signal: AbortSignal,
+): AsyncGenerator<AgentEvent> {
+  console.info(`[④ agent] arranca el loop con: ${JSON.stringify(message)}`);
+  let turns = 0;
+  const stream = await agent.stream(
+    { messages: [{ role: "user", content: message }] },
+    { streamMode: ["messages", "updates"], recursionLimit: 10, signal, context },
+  );
+
+  for await (const part of stream) {
+    const [mode, payload] = part as [string, unknown];
+    if (mode === "messages") {
+      const [chunk] = payload as [{ type?: string; text?: string }];
+      if (chunk?.type === "ai" && chunk.text) yield { type: "token", text: chunk.text };
+      continue;
+    }
+    const updates = payload as Record<string, { messages?: { tool_calls?: { name: string; args: unknown }[] }[] }>;
+    for (const update of Object.values(updates)) {
+      for (const msg of update?.messages ?? []) {
+        for (const call of msg.tool_calls ?? []) {
+          turns += 1;
+          console.info(`[④ agent] vuelta ${turns}: el LLM pide la tool "${call.name}" con args ${JSON.stringify(call.args)}`);
+          yield { type: "tool", name: call.name, args: call.args };
+        }
+      }
+    }
+  }
+  console.info(`[④ agent] fin del loop en ${turns} tools`);
+}
