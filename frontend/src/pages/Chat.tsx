@@ -2,22 +2,16 @@ import { useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useSession } from "../lib/auth-client";
+import { CAREERS, FACULTIES } from "../data/uai";
+import { getErrorMessage } from "../lib/api";
 import { readSSE } from "../lib/sse";
+import { listBooks } from "../services/books";
 
 type ToolCall = { name: string; args: unknown };
 type ChatMessage = { role: "user" | "assistant"; text: string; tools: ToolCall[] };
 
-const QUESTIONS = [
-  "¿Cuántos libros de Sistemas hay en sala?",
-  "¿Qué libros de Francis D. K. Ching hay?",
-  "¿Cuáles son mis préstamos?",
-];
-
-const ADMIN_ACTIONS = [
-  "Sumá 2 ejemplares de Saber ver la arquitectura.",
-  "Registrá el libro Arte de proyectar, de Ernst Neufert, 568 páginas, publicado el 2012-01-01, facultad Arquitectura, carrera Arquitectura.",
-  "Eliminá el libro [título]. Si hay más de uno, no borres: preguntame cuál.",
-];
+type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar";
+type StockBook = { id: string; title: string; copies: number };
 
 const TOOL_LABELS: Record<string, string> = {
   list_books: "Buscando en el catálogo…",
@@ -37,7 +31,53 @@ export const Chat = () => {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [abort, setAbort] = useState<AbortController | null>(null);
-  const [pick, setPick] = useState("");
+  const [action, setAction] = useState<Action>("");
+  const [books, setBooks] = useState<StockBook[] | null>(null);
+  const [bookId, setBookId] = useState("");
+  const [amount, setAmount] = useState(1);
+  const [career, setCareer] = useState("");
+  const [author, setAuthor] = useState("");
+  const [title, setTitle] = useState("");
+  const [pages, setPages] = useState("");
+  const [publishedAt, setPublishedAt] = useState("");
+  const [faculty, setFaculty] = useState("");
+  const [stockNote, setStockNote] = useState("");
+  const [stockBusy, setStockBusy] = useState(false);
+
+  const needsBook = action === "sumar" || action === "eliminar";
+  const book = books?.find((item) => item.id === bookId);
+
+  async function loadBooks() {
+    if (books || stockBusy) return;
+    setStockBusy(true);
+    setStockNote("");
+    try {
+      const result = await listBooks({ page: 1, limit: 200, sort: "title", dir: "asc" });
+      setBooks(result.data.map((item) => ({ id: item._id, title: item.title, copies: item.copies ?? 0 })));
+    } catch (caught) {
+      setStockNote(getErrorMessage(caught));
+    } finally {
+      setStockBusy(false);
+    }
+  }
+
+  function questionFor(next: Action, chosen = book, copies = amount): string {
+    if (next === "prestamos") return "¿Cuáles son mis préstamos?";
+    if (next === "sala" && career) return `¿Cuántos libros de ${career} hay en sala?`;
+    if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
+    if (next === "sumar" && chosen && copies >= 1) return `Sumá ${copies} ejemplares del libro "${chosen.title}" (id ${chosen.id}).`;
+    if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}" (id ${chosen.id}). Si no es ese, no borres.`;
+    if (next === "registrar" && title.trim() && author.trim() && pages && publishedAt && faculty && career) {
+      return `Registrá el libro ${title.trim()}, de ${author.trim()}, ${pages} páginas, publicado el ${publishedAt}, facultad ${faculty}, carrera ${career}.`;
+    }
+    return "";
+  }
+
+  function chooseAction(next: Action) {
+    setAction(next);
+    setDraft(questionFor(next));
+    if (next === "sumar" || next === "eliminar") void loadBooks();
+  }
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -94,35 +134,79 @@ export const Chat = () => {
         <h1 className="text-2xl font-semibold text-ink">Asistente</h1>
         <p className="mt-1 text-sm text-muted">Preguntá por el catálogo y por los préstamos. Cada pregunta es independiente.</p>
         <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium">
-          Acciones
-          <select
-            className="field font-normal"
-            value={pick}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setPick("");
-            }}
-          >
-            <option value="">Elegí una pregunta</option>
-            <optgroup label="Consultas">
-              {QUESTIONS.map((prompt) => (
-                <option key={prompt} value={prompt}>
-                  {prompt}
-                </option>
-              ))}
-            </optgroup>
-            {isAdmin && (
-              <optgroup label="Solo administrador">
-                {ADMIN_ACTIONS.map((prompt) => (
-                  <option key={prompt} value={prompt}>
-                    {prompt}
-                  </option>
-                ))}
-              </optgroup>
-            )}
+          Acción
+          <select className="field font-normal" value={action} onChange={(event) => chooseAction(event.target.value as Action)}>
+            <option value="">Elegí una acción</option>
+            <option value="sala">Libros en sala de una carrera</option>
+            <option value="autor">Libros de un autor</option>
+            <option value="prestamos">Mis préstamos</option>
+            {isAdmin && <option value="sumar">Sumar ejemplares</option>}
+            {isAdmin && <option value="eliminar">Eliminar un libro</option>}
+            {isAdmin && <option value="registrar">Registrar un libro</option>}
           </select>
         </label>
-        <p className="mt-2 text-sm text-muted">La frase queda en el campo. No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
+        {action === "sala" && (
+          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
+            Carrera
+            <select className="field font-normal" value={career} onChange={(event) => { setCareer(event.target.value); setDraft(event.target.value ? `¿Cuántos libros de ${event.target.value} hay en sala?` : ""); }}>
+              <option value="">Elegí la carrera</option>
+              {CAREERS.map((item) => (
+                <option key={item.name} value={item.name}>{item.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {action === "autor" && (
+          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
+            Autor
+            <input className="field font-normal" value={author} onChange={(event) => { setAuthor(event.target.value); setDraft(event.target.value.trim() ? `¿Qué libros de ${event.target.value.trim()} hay?` : ""); }} placeholder="Elegí el autor" />
+          </label>
+        )}
+        {needsBook && (
+          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
+            Libro
+            <select className="field font-normal" value={bookId} onChange={(event) => {
+              const id = event.target.value;
+              setBookId(id);
+              const chosen = books?.find((item) => item.id === id);
+              setDraft(questionFor(action, chosen));
+            }}>
+              <option value="">{stockBusy && !books ? "Cargando títulos…" : "Elegí un libro"}</option>
+              {books?.map((item) => (
+                <option key={item.id} value={item.id}>{item.title} · {item.copies}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {action === "sumar" && (
+          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
+            Cantidad
+            <input type="number" min={1} max={99} className="field font-normal" value={amount} aria-label="Ejemplares a sumar" onChange={(event) => {
+              const next = Number(event.target.value);
+              setAmount(next);
+              setDraft(questionFor("sumar", book, next));
+            }} />
+          </label>
+        )}
+        {action === "registrar" && (
+          <div className="mt-2 flex flex-col gap-2">
+            <input className="field font-normal" value={title} placeholder="Título" onChange={(event) => setTitle(event.target.value)} />
+            <input className="field font-normal" value={author} placeholder="Autor" onChange={(event) => setAuthor(event.target.value)} />
+            <input className="field font-normal" type="number" min={1} value={pages} placeholder="Páginas" onChange={(event) => setPages(event.target.value)} />
+            <input className="field font-normal" type="date" value={publishedAt} aria-label="Fecha de publicación" onChange={(event) => setPublishedAt(event.target.value)} />
+            <select className="field font-normal" value={faculty} onChange={(event) => { setFaculty(event.target.value); setCareer(""); }} aria-label="Facultad">
+              <option value="">Elegí la facultad</option>
+              {FACULTIES.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <select className="field font-normal" value={career} onChange={(event) => setCareer(event.target.value)} aria-label="Carrera">
+              <option value="">Elegí la carrera</option>
+              {CAREERS.filter((item) => item.faculty === faculty).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+            <button type="button" className="btn-ghost text-sm" onClick={() => setDraft(questionFor("registrar"))}>Armar la pregunta</button>
+          </div>
+        )}
+        {stockNote && <p className="mt-2 text-sm text-muted">{stockNote}</p>}
+        <p className="mt-2 text-sm text-muted">La acción y los atributos arman la pregunta. Revisala y enviá. No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
       </header>
       <div className="flex flex-1 flex-col gap-3">
         {messages.map((message, index) => (
