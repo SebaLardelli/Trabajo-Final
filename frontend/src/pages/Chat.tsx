@@ -93,30 +93,29 @@ export const Chat = () => {
         <h1 className="text-2xl font-semibold text-ink">Asistente</h1>
         <p className="mt-1 text-sm text-muted">Preguntá por el catálogo y por los préstamos. Cada pregunta es independiente.</p>
       </header>
-      <div className="flex flex-1 flex-col gap-3">
-        {messages.length === 0 && (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted">Tocá una frase para dejarla en el campo. Cada pregunta se manda sola.</p>
-            <div className="flex flex-col gap-2">
-              {QUESTIONS.map((prompt) => (
+      <details className="panel px-4 py-3">
+        <summary className="cursor-pointer text-sm font-medium text-ink">Acciones para tener en cuenta</summary>
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-sm text-muted">Tocá una frase para dejarla en el campo. Cada pregunta se manda sola.</p>
+          {QUESTIONS.map((prompt) => (
+            <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
+              {prompt}
+            </button>
+          ))}
+          {isAdmin && (
+            <>
+              <p className="pt-1 text-sm font-medium text-ink">Solo administrador</p>
+              {ADMIN_ACTIONS.map((prompt) => (
                 <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
                   {prompt}
                 </button>
               ))}
-            </div>
-            {isAdmin && (
-              <div className="flex flex-col gap-2">
-                <p className="text-sm font-medium text-ink">Solo administrador</p>
-                {ADMIN_ACTIONS.map((prompt) => (
-                  <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            )}
-            <p className="text-sm text-muted">No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
-          </div>
-        )}
+            </>
+          )}
+          <p className="text-sm text-muted">No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
+        </div>
+      </details>
+      <div className="flex flex-1 flex-col gap-3">
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
             {message.role === "assistant" && message.tools.length > 0 && (
