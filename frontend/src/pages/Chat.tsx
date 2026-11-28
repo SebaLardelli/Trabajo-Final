@@ -9,6 +9,14 @@ import { listBooks } from "../services/books";
 
 type ChatMessage = { role: "user" | "assistant"; text: string };
 
+function forTheReader(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar";
 type StockBook = { id: string; title: string; copies: number };
 
@@ -100,7 +108,7 @@ export const Chat = () => {
       }
       await readSSE(response, ({ event: kind, data }) => {
         if (kind === "token") {
-          updateAssistant((message) => ({ ...message, text: message.text + String(data.text ?? "") }));
+          updateAssistant((message) => ({ ...message, text: forTheReader(message.text + String(data.text ?? "")) }));
         }
         if (kind === "error") setError(String(data.message ?? "El asistente no pudo responder"));
       });

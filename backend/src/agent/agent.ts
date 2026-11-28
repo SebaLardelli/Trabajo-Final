@@ -47,7 +47,8 @@ export async function* streamAgent(
   }
   const visible = answer
     .replace(/```[\s\S]*?```/g, "")
-    .replace(/^\s*(list_books|get_book|list_loans|create_book|add_copies|delete_book)\b.*$/gim, "")
+    .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (visible) yield { type: "token", text: visible };
   console.info(`[④ agent] fin del loop en ${turns} tools`);
