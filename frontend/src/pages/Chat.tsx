@@ -37,6 +37,7 @@ export const Chat = () => {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [abort, setAbort] = useState<AbortController | null>(null);
+  const [pick, setPick] = useState("");
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -92,29 +93,37 @@ export const Chat = () => {
       <header>
         <h1 className="text-2xl font-semibold text-ink">Asistente</h1>
         <p className="mt-1 text-sm text-muted">Preguntá por el catálogo y por los préstamos. Cada pregunta es independiente.</p>
-      </header>
-      <details className="panel px-4 py-3">
-        <summary className="cursor-pointer text-sm font-medium text-ink">Acciones para tener en cuenta</summary>
-        <div className="mt-3 flex flex-col gap-2">
-          <p className="text-sm text-muted">Tocá una frase para dejarla en el campo. Cada pregunta se manda sola.</p>
-          {QUESTIONS.map((prompt) => (
-            <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
-              {prompt}
-            </button>
-          ))}
-          {isAdmin && (
-            <>
-              <p className="pt-1 text-sm font-medium text-ink">Solo administrador</p>
-              {ADMIN_ACTIONS.map((prompt) => (
-                <button key={prompt} type="button" className="btn-ghost w-full text-left text-sm" onClick={() => setDraft(prompt)}>
+        <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium">
+          Acciones
+          <select
+            className="field font-normal"
+            value={pick}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setPick("");
+            }}
+          >
+            <option value="">Elegí una pregunta</option>
+            <optgroup label="Consultas">
+              {QUESTIONS.map((prompt) => (
+                <option key={prompt} value={prompt}>
                   {prompt}
-                </button>
+                </option>
               ))}
-            </>
-          )}
-          <p className="text-sm text-muted">No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
-        </div>
-      </details>
+            </optgroup>
+            {isAdmin && (
+              <optgroup label="Solo administrador">
+                {ADMIN_ACTIONS.map((prompt) => (
+                  <option key={prompt} value={prompt}>
+                    {prompt}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <p className="mt-2 text-sm text-muted">La frase queda en el campo. No cambia roles, no borra alumnos y no recuerda el mensaje anterior.</p>
+      </header>
       <div className="flex flex-1 flex-col gap-3">
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
