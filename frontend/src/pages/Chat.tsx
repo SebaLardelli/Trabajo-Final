@@ -178,6 +178,7 @@ export const Chat = () => {
   const [amount, setAmount] = useState(1);
   const [career, setCareer] = useState("");
   const [author, setAuthor] = useState("");
+  const [authors, setAuthors] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
   const [pages, setPages] = useState("");
   const [copies, setCopies] = useState(1);
@@ -236,7 +237,24 @@ export const Chat = () => {
     setAction(next);
     setDraft(questionFor(next));
     if (next === "sumar" || next === "eliminar") void loadBooks();
+    if (next === "autor") void loadAuthors();
     if (next === "alumno") void loadStudents();
+  }
+
+  async function loadAuthors() {
+    if (authors || stockBusy) return;
+    setStockBusy(true);
+    setStockNote("");
+    try {
+      const result = await listBooks({ page: 1, limit: 500, sort: "author", dir: "asc" });
+      const names = [...new Set(result.data.map((item) => item.author.trim()).filter(Boolean))];
+      names.sort((a, b) => a.localeCompare(b, "es"));
+      setAuthors(names);
+    } catch (caught) {
+      setStockNote(getErrorMessage(caught));
+    } finally {
+      setStockBusy(false);
+    }
   }
 
   async function loadStudents() {
@@ -342,7 +360,12 @@ export const Chat = () => {
         {action === "autor" && (
           <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
             Autor
-            <input className="field font-normal" value={author} onChange={(event) => { setAuthor(event.target.value); setDraft(event.target.value.trim() ? `¿Qué libros de ${event.target.value.trim()} hay?` : ""); }} placeholder="Elegí el autor" />
+            <select className="field font-normal" value={author} onChange={(event) => { const name = event.target.value; setAuthor(name); setDraft(name ? `¿Qué libros de ${name} hay? Listá cada uno con páginas y cuántos hay disponibles para alquilar.` : ""); }}>
+              <option value="">{stockBusy && !authors ? "Cargando autores…" : "Elegí un autor"}</option>
+              {authors?.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
           </label>
         )}
         {needsBook && (
