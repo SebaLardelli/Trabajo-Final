@@ -114,7 +114,7 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
       {view.items.map((item, index) => (
         <div key={`${item.title}-${index}`} className="rounded-xl border border-line bg-paper px-3 py-3">
           <div className="flex gap-3">
-            {item.lines.some((line) => line.startsWith("Hojas:")) && (
+            {item.lines.some((line) => line.startsWith("Páginas:") || line.startsWith("Hojas:")) && (
               <span
                 className="grid h-16 w-11 shrink-0 place-items-center rounded-lg text-xs font-semibold text-white"
                 style={{ background: spineColor(item.title) }}
@@ -192,7 +192,7 @@ export const Chat = () => {
 
   function questionFor(next: Action, chosen = book, added = amount): string {
     if (next === "prestamos") return isAdmin ? "¿Qué préstamos tienen los alumnos?" : "¿Cuáles son mis préstamos?";
-    if (next === "sala" && career) return `¿Cuántos libros de ${career} hay en sala?`;
+    if (next === "sala" && career) return `Listá los libros de ${career} que se pueden alquilar. De cada uno mostrá el autor, las páginas y cuántos hay disponibles para alquilar.`;
     if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
     if (next === "sumar" && chosen && added >= 1) return `Sumá ${added} ejemplares del libro "${chosen.title}".`;
     if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}". Si no es ese, no borres.`;
@@ -273,7 +273,7 @@ export const Chat = () => {
         {action === "sala" && (
           <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
             Carrera
-            <select className="field font-normal" value={career} onChange={(event) => { setCareer(event.target.value); setDraft(event.target.value ? `¿Cuántos libros de ${event.target.value} hay en sala?` : ""); }}>
+            <select className="field font-normal" value={career} onChange={(event) => { setCareer(event.target.value); setDraft(event.target.value ? `Listá los libros de ${event.target.value} que se pueden alquilar. De cada uno mostrá el autor, las páginas y cuántos hay disponibles para alquilar.` : ""); }}>
               <option value="">Elegí la carrera</option>
               {CAREERS.map((item) => (
                 <option key={item.name} value={item.name}>{item.name}</option>

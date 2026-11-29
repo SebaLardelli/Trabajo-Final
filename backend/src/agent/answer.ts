@@ -63,8 +63,8 @@ function formatBooks(payload: unknown): string | null {
     return [
       `**${book.titulo ?? "Libro"}**`,
       `- Autor: ${book.autor ?? "Sin autor"}`,
-      `- Hojas: ${hojas}`,
-      `- Disponibles: ${disponibles} de ${total}`,
+      `- Páginas: ${hojas}`,
+      `- Disponibles para alquilar: ${disponibles}`,
       book.carrera ? `- Carrera: ${book.carrera}` : "",
     ].filter(Boolean).join("\n");
   });
