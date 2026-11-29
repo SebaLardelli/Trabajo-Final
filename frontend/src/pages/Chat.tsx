@@ -5,6 +5,7 @@ import { useSession } from "../lib/auth-client";
 import { CAREERS, FACULTIES } from "../data/uai";
 import { getErrorMessage } from "../lib/api";
 import { readSSE } from "../lib/sse";
+import { spineColor } from "../lib/spine";
 import { listBooks } from "../services/books";
 
 type ChatMessage = { role: "user" | "assistant"; text: string };
@@ -13,8 +14,138 @@ function forTheReader(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, "")
     .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
+    .replace(/[‐‑–—]/g, "-")
+    .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${day}/${month}/${year}`)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+type AnswerItem = { title: string; lines: string[] };
+
+function detailsFrom(rest: string): string[] {
+  const lines: string[] = [];
+  const estado = rest.match(/\b(activo|vencido|devuelto|en sala)\b/i);
+  const desde = rest.match(/desde el (\d{2}\/\d{2}\/\d{4})/i);
+  const hasta = rest.match(/hasta el (\d{2}\/\d{2}\/\d{4})/i);
+  const devuelto = rest.match(/devuelto el (\d{2}\/\d{2}\/\d{4})/i);
+  const ejemplares = rest.match(/(\d+)\s+ejemplares?/i);
+  const enSala = rest.match(/(\d+)\s+en sala/i);
+  const autor = rest.match(/\bde ([A-ZÁÉÍÓÚÑ][^,.]*)/);
+  if (estado) lines.push(`Estado: ${estado[1].toLowerCase()}`);
+  if (desde) lines.push(`Desde: ${desde[1]}`);
+  if (hasta) lines.push(`Hasta: ${hasta[1]}`);
+  if (devuelto && !desde) lines.push(`Devuelto: ${devuelto[1]}`);
+  if (autor) lines.push(`Autor: ${autor[1].trim()}`);
+  if (ejemplares) lines.push(`Ejemplares: ${ejemplares[1]}`);
+  if (enSala) lines.push(`En sala: ${enSala[1]}`);
+  if (lines.length === 0 && rest.trim()) lines.push(rest.replace(/\.$/, "").trim());
+  return lines;
+}
+
+function asItem(line: string): AnswerItem | null {
+  const cleaned = line.replace(/^[-*]\s+/, "").replace(/^\d+\.\s+/, "").replace(/\*\*/g, "").trim();
+  const parts = cleaned.split(/\s+-\s+/);
+  if (parts.length < 2) return null;
+  const title = parts[0].replace(/\.$/, "").trim();
+  if (title.length < 2) return null;
+  const lines = detailsFrom(parts.slice(1).join(" - "));
+  if (lines.length === 0) return null;
+  return { title, lines };
+}
+
+function structureAnswer(raw: string): { intro: string; items: AnswerItem[] } {
+  const text = forTheReader(raw);
+  const rows = text
+    .split(/\n/)
+    .flatMap((line) => line.split(/\.\s+(?=[A-ZÁÉÍÓÚÑ])/))
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const items: AnswerItem[] = [];
+  const intro: string[] = [];
+  let current: AnswerItem | null = null;
+
+  const close = () => {
+    if (current) items.push(current);
+    current = null;
+  };
+
+  for (const row of rows) {
+    if (/^\*\*[^*]+\*\*$/.test(row) || /^#{1,3}\s+\S/.test(row)) {
+      close();
+      current = { title: row.replace(/\*\*/g, "").replace(/^#{1,3}\s+/, ""), lines: [] };
+      continue;
+    }
+    if (/^[-*]\s+/.test(row) && current) {
+      current.lines.push(row.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""));
+      continue;
+    }
+    const item = asItem(row);
+    if (item) {
+      close();
+      items.push(item);
+      continue;
+    }
+    if (!current && items.length === 0) intro.push(row.replace(/\*\*/g, ""));
+    else if (current) current.lines.push(row.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""));
+  }
+  close();
+  return { intro: intro.join(" ").replace(/\s+/g, " ").trim(), items };
+}
+
+function coverInitials(title: string): string {
+  const parts = title.split(/\s+/).filter((word) => word.length > 2);
+  const source = parts.length > 0 ? parts : title.split(/\s+/);
+  return source.slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("");
+}
+
+function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) {
+  if (!text) return <p>{pending ? "…" : ""}</p>;
+  const view = structureAnswer(text);
+  if (view.items.length === 0) {
+    return (
+      <div className="[&_p+p]:mt-3 [&_strong]:font-semibold">
+        <Markdown remarkPlugins={[remarkGfm]}>{forTheReader(text)}</Markdown>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {view.intro && <p>{view.intro}</p>}
+      {view.items.map((item, index) => (
+        <div key={`${item.title}-${index}`} className="rounded-xl border border-line bg-paper px-3 py-3">
+          <div className="flex gap-3">
+            {item.lines.some((line) => line.startsWith("Hojas:")) && (
+              <span
+                className="grid h-16 w-11 shrink-0 place-items-center rounded-lg text-xs font-semibold text-white"
+                style={{ background: spineColor(item.title) }}
+                aria-hidden
+              >
+                {coverInitials(item.title)}
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{item.title}</p>
+              {item.lines.length > 0 && (
+                <dl className="mt-2 flex flex-col gap-1.5">
+                  {item.lines.map((line) => {
+                    const split = line.indexOf(":");
+                    const label = split > 0 ? line.slice(0, split) : "";
+                    const value = split > 0 ? line.slice(split + 1).trim() : line;
+                    return (
+                      <div key={line} className="flex gap-3">
+                        {label && <dt className="w-24 shrink-0 text-muted">{label}</dt>}
+                        <dd>{value}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar";
@@ -210,8 +341,8 @@ export const Chat = () => {
         {messages.map((message, index) => (
           <article key={index} className={message.role === "user" ? "self-end max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-on-accent" : "max-w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink"}>
             {message.role === "assistant" ? (
-              <div className="overflow-x-auto text-sm [&_li]:mt-1 [&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5">
-                <Markdown remarkPlugins={[remarkGfm]}>{message.text || (pending ? "…" : "")}</Markdown>
+              <div className="overflow-x-auto text-sm">
+                <AssistantAnswer text={message.text} pending={pending && index === messages.length - 1} />
               </div>
             ) : (
               <p className="text-sm">{message.text}</p>

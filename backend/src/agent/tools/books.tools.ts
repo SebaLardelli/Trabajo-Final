@@ -15,10 +15,12 @@ function toPublic(book: { _id: unknown; title: string; author: string; career: s
     autor: book.author,
     carrera: book.career,
     facultad: book.faculty,
+    hojas: book.pages,
     paginas: book.pages,
     enSala: book.available,
     ejemplares: book.copies,
     prestados: book.onLoan,
+    disponibles: Math.max(0, book.copies - book.onLoan),
   };
 }
 

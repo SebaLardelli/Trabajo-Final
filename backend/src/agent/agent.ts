@@ -1,4 +1,5 @@
 import { createAgent } from "langchain";
+import { formatToolAnswer } from "./answer.js";
 import { AgentContext, agentContextSchema } from "./context.js";
 import { llm } from "./llm.js";
 import { SYSTEM_PROMPT } from "./prompts.js";
@@ -26,6 +27,7 @@ export async function* streamAgent(
   );
 
   let answer = "";
+  let ordered = "";
   for await (const part of stream) {
     const [mode, payload] = part as [string, unknown];
     if (mode === "messages") {
@@ -33,7 +35,7 @@ export async function* streamAgent(
       if (chunk?.type === "ai" && chunk.text) answer += chunk.text;
       continue;
     }
-    const updates = payload as Record<string, { messages?: { tool_calls?: { name: string; args: unknown }[] }[] }>;
+    const updates = payload as Record<string, { messages?: { type?: string; name?: string; content?: unknown; tool_calls?: { name: string; args: unknown }[] }[] }>;
     for (const update of Object.values(updates)) {
       for (const msg of update?.messages ?? []) {
         for (const call of msg.tool_calls ?? []) {
@@ -42,10 +44,18 @@ export async function* streamAgent(
           console.info(`[④ agent] vuelta ${turns}: el LLM pide la tool "${call.name}" con args ${JSON.stringify(call.args)}`);
           yield { type: "tool", name: call.name, args: call.args };
         }
+        const content = typeof msg.content === "string"
+          ? msg.content
+          : Array.isArray(msg.content)
+            ? msg.content.map((part) => (typeof part === "string" ? part : part && typeof part === "object" && "text" in part ? String(part.text ?? "") : "")).join("")
+            : "";
+        if (msg.type === "tool" && msg.name && content) {
+          ordered = formatToolAnswer(msg.name, content) ?? ordered;
+        }
       }
     }
   }
-  const visible = answer
+  const visible = (ordered || answer)
     .replace(/```[\s\S]*?```/g, "")
     .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
     .replace(/\n{3,}/g, "\n\n")
