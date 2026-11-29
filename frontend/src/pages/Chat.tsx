@@ -58,7 +58,45 @@ function asItem(line: string): AnswerItem | null {
   return { title, lines };
 }
 
+function fromTable(raw: string): { intro: string; items: AnswerItem[] } | null {
+  if (!raw.includes("|")) return null;
+  const cells = raw.split("|").map((cell) => cell.trim()).filter((cell) => cell && !/^[-:]+$/.test(cell));
+  const headerAt = cells.findIndex((cell) => /^(libro|páginas|paginas|disponibles|autor)/i.test(cell));
+  if (headerAt < 0) return null;
+  const headers: string[] = [];
+  let index = headerAt;
+  while (index < cells.length && /^(libro|páginas|paginas|disponibles|autor|carrera)/i.test(cells[index])) {
+    headers.push(cells[index].toLowerCase());
+    index += 1;
+  }
+  const width = Math.max(headers.length, 1);
+  const items: AnswerItem[] = [];
+  while (index < cells.length) {
+    const row = cells.slice(index, index + width);
+    index += width;
+    const title = row[0]?.replace(/\*\*/g, "").trim();
+    if (!title) continue;
+    const lines: string[] = [];
+    headers.forEach((header, column) => {
+      if (column === 0 || header === "libro") return;
+      const value = row[column];
+      if (!value) return;
+      if (header.startsWith("página") || header.startsWith("pagina")) lines.push(`Páginas: ${value}`);
+      else if (header.startsWith("disponible")) lines.push(`Disponibles para alquilar: ${value}`);
+      else if (header.startsWith("autor")) lines.push(`Autor: ${value}`);
+      else lines.push(`${header[0].toUpperCase()}${header.slice(1)}: ${value}`);
+    });
+    items.push({ title, lines });
+  }
+  if (items.length === 0) return null;
+  const who = cells.slice(0, headerAt).join(" ").trim();
+  const intro = who ? (/[.?!]/.test(who) ? who : `Libros de ${who}`) : "";
+  return { intro, items };
+}
+
 function structureAnswer(raw: string): { intro: string; note: string; items: AnswerItem[] } {
+  const table = fromTable(raw);
+  if (table) return { intro: table.intro, note: "", items: table.items };
   const text = forTheReader(raw);
   const rows = text
     .split(/\n/)
@@ -143,8 +181,8 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
                     const label = split > 0 ? line.slice(0, split) : "";
                     const value = split > 0 ? line.slice(split + 1).trim() : line;
                     return (
-                      <div key={line} className="flex gap-3">
-                        {label && <dt className="w-24 shrink-0 text-muted">{label}</dt>}
+                      <div key={line}>
+                        {label && <dt className="text-xs text-muted">{label}</dt>}
                         <dd>{value}</dd>
                       </div>
                     );
