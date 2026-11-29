@@ -16,6 +16,8 @@ function forTheReader(text: string): string {
     .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
     .replace(/[‐‑–—]/g, "-")
     .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${day}/${month}/${year}`)
+    .replace(/([^\n\d])(\d+)\.\s*/g, "$1\n$2. ")
+    .replace(/([a-záéíóúüñ])([A-ZÁÉÍÓÚÜÑ])/g, "$1\n$2")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -38,7 +40,10 @@ function detailsFrom(rest: string): string[] {
   if (autor) lines.push(`Autor: ${autor[1].trim()}`);
   if (ejemplares) lines.push(`Ejemplares: ${ejemplares[1]}`);
   if (enSala) lines.push(`En sala: ${enSala[1]}`);
-  if (lines.length === 0 && rest.trim()) lines.push(rest.replace(/\.$/, "").trim());
+  if (lines.length === 0 && rest.trim()) {
+    const name = rest.replace(/\.$/, "").trim();
+    lines.push(/\d/.test(name) ? name : `Autor: ${name}`);
+  }
   return lines;
 }
 
@@ -53,7 +58,7 @@ function asItem(line: string): AnswerItem | null {
   return { title, lines };
 }
 
-function structureAnswer(raw: string): { intro: string; items: AnswerItem[] } {
+function structureAnswer(raw: string): { intro: string; note: string; items: AnswerItem[] } {
   const text = forTheReader(raw);
   const rows = text
     .split(/\n/)
@@ -62,6 +67,7 @@ function structureAnswer(raw: string): { intro: string; items: AnswerItem[] } {
     .filter(Boolean);
   const items: AnswerItem[] = [];
   const intro: string[] = [];
+  const note: string[] = [];
   let current: AnswerItem | null = null;
 
   const close = () => {
@@ -87,9 +93,14 @@ function structureAnswer(raw: string): { intro: string; items: AnswerItem[] } {
     }
     if (!current && items.length === 0) intro.push(row.replace(/\*\*/g, ""));
     else if (current) current.lines.push(row.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""));
+    else note.push(row.replace(/\*\*/g, ""));
   }
   close();
-  return { intro: intro.join(" ").replace(/\s+/g, " ").trim(), items };
+  return {
+    intro: intro.join(" ").replace(/\s+/g, " ").trim(),
+    note: note.join(" ").replace(/\s+/g, " ").trim(),
+    items,
+  };
 }
 
 function coverInitials(title: string): string {
@@ -114,7 +125,7 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
       {view.items.map((item, index) => (
         <div key={`${item.title}-${index}`} className="rounded-xl border border-line bg-paper px-3 py-3">
           <div className="flex gap-3">
-            {item.lines.some((line) => line.startsWith("Páginas:") || line.startsWith("Hojas:")) && (
+            {item.lines.some((line) => line.startsWith("Páginas:") || line.startsWith("Hojas:") || line.startsWith("Autor:")) && (
               <span
                 className="grid h-16 w-11 shrink-0 place-items-center rounded-lg text-xs font-semibold text-white"
                 style={{ background: spineColor(item.title) }}
@@ -144,6 +155,7 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
           </div>
         </div>
       ))}
+      {view.note && <p>{view.note}</p>}
     </div>
   );
 }
