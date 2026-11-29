@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useSession } from "../lib/auth-client";
+import { authClient, useSession } from "../lib/auth-client";
 import { CAREERS, FACULTIES } from "../data/uai";
 import { getErrorMessage } from "../lib/api";
 import { readSSE } from "../lib/sse";
@@ -13,7 +13,7 @@ type ChatMessage = { role: "user" | "assistant"; text: string };
 function forTheReader(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, "")
-    .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book)\s*\([\s\S]*?\)/g, "")
+    .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book|update_student)\s*\([\s\S]*?\)/g, "")
     .replace(/[‐‑–—]/g, "-")
     .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${day}/${month}/${year}`)
     .replace(/([^\n\d])(\d+)\.\s*/g, "$1\n$2. ")
@@ -160,7 +160,8 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
   );
 }
 
-type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar";
+type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar" | "alumno";
+type StudentRow = { email: string; name: string; career: string };
 type StockBook = { id: string; title: string; copies: number };
 
 export const Chat = () => {
@@ -182,11 +183,21 @@ export const Chat = () => {
   const [copies, setCopies] = useState(1);
   const [publishedAt, setPublishedAt] = useState("");
   const [faculty, setFaculty] = useState("");
+  const [students, setStudents] = useState<StudentRow[] | null>(null);
+  const [studentEmail, setStudentEmail] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newCareer, setNewCareer] = useState("");
   const [stockNote, setStockNote] = useState("");
   const [stockBusy, setStockBusy] = useState(false);
 
   const needsBook = action === "sumar" || action === "eliminar";
   const book = books?.find((item) => item.id === bookId);
+  const student = students?.find((item) => item.email === studentEmail);
+
+  function studentQuestion(person = student, name = newName, nextCareer = newCareer): string {
+    if (!person || !name.trim() || !nextCareer) return "";
+    return `Cambiá los datos del alumno ${person.name}. El nombre pasa a ser ${name.trim()}. La carrera pasa a ser ${nextCareer}.`;
+  }
 
   async function loadBooks() {
     if (books || stockBusy) return;
@@ -208,6 +219,7 @@ export const Chat = () => {
     if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
     if (next === "sumar" && chosen && added >= 1) return `Sumá ${added} ejemplares del libro "${chosen.title}".`;
     if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}". Si no es ese, no borres.`;
+    if (next === "alumno") return studentQuestion();
     if (next === "registrar" && title.trim() && author.trim() && pages && publishedAt && faculty && career && copies >= 0 && copies <= 99) {
       return `Registrá el libro ${title.trim()}, de ${author.trim()}, ${pages} páginas, publicado el ${publishedAt}, facultad ${faculty}, carrera ${career}, con ${copies} ejemplares en total.`;
     }
@@ -218,15 +230,42 @@ export const Chat = () => {
     setAction(next);
     setDraft(questionFor(next));
     if (next === "sumar" || next === "eliminar") void loadBooks();
+    if (next === "alumno") void loadStudents();
+  }
+
+  async function loadStudents() {
+    if (students || stockBusy) return;
+    setStockBusy(true);
+    setStockNote("");
+    try {
+      const { data, error: listError } = await authClient.admin.listUsers({ query: { limit: 100 } });
+      if (listError) throw new Error(listError.message ?? "No se pudieron listar los alumnos");
+      setStudents(
+        (data?.users ?? [])
+          .filter((user) => Boolean(user.email) && user.email !== "admin@biblioteca.test")
+          .map((user) => ({
+            email: user.email ?? "",
+            name: user.name,
+            career: "career" in user && typeof user.career === "string" ? user.career : "",
+          })),
+      );
+    } catch (caught) {
+      setStockNote(getErrorMessage(caught));
+    } finally {
+      setStockBusy(false);
+    }
   }
 
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
     if (!text || pending) return;
-    const reference = (action === "sumar" || action === "eliminar") && book
-      ? `${text}\n\nReferencia interna, no la menciones ni la copies: id=${book.id}`
-      : text;
+    const hidden = (action === "sumar" || action === "eliminar") && book
+      ? `id=${book.id}`
+      : action === "alumno" && student
+        ? `email=${student.email}`
+        : "";
+    const reference = hidden ? `${text}\n\nReferencia interna, no la menciones ni la copies: ${hidden}` : text;
     setDraft("");
     setError("");
     setMessages((prev) => [...prev, { role: "user", text }, { role: "assistant", text: "" }]);
@@ -274,12 +313,13 @@ export const Chat = () => {
           Acción
           <select className="field font-normal" value={action} onChange={(event) => chooseAction(event.target.value as Action)}>
             <option value="">Elegí una acción</option>
-            <option value="sala">Libros en sala de una carrera</option>
+            <option value="sala">{isAdmin ? "Libros de una carrera" : "Preguntar por una carrera"}</option>
             <option value="autor">Libros de un autor</option>
             <option value="prestamos">{isAdmin ? "Préstamos de los alumnos" : "Mis préstamos"}</option>
             {isAdmin && <option value="sumar">Sumar ejemplares</option>}
             {isAdmin && <option value="eliminar">Eliminar un libro</option>}
             {isAdmin && <option value="registrar">Registrar un libro</option>}
+            {isAdmin && <option value="alumno">Cambiar datos de un alumno</option>}
           </select>
         </label>
         {action === "sala" && (
@@ -324,6 +364,39 @@ export const Chat = () => {
               setDraft(questionFor("sumar", book, next));
             }} />
           </label>
+        )}
+        {action === "alumno" && (
+          <div className="mt-2 flex flex-col gap-2">
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Alumno
+              <select className="field font-normal" value={studentEmail} onChange={(event) => {
+                const email = event.target.value;
+                const found = students?.find((item) => item.email === email);
+                setStudentEmail(email);
+                setNewName(found?.name ?? "");
+                setNewCareer(found?.career ?? "");
+                setDraft(studentQuestion(found, found?.name ?? "", found?.career ?? ""));
+              }}>
+                <option value="">{stockBusy && !students ? "Cargando alumnos…" : "Elegí un alumno"}</option>
+                {students?.map((item) => (
+                  <option key={item.email} value={item.email}>{item.name} · {item.career || "Sin carrera"}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Nombre
+              <input className="field font-normal" value={newName} onChange={(event) => { setNewName(event.target.value); setDraft(studentQuestion(student, event.target.value, newCareer)); }} />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Carrera
+              <select className="field font-normal" value={newCareer} onChange={(event) => { setNewCareer(event.target.value); setDraft(studentQuestion(student, newName, event.target.value)); }}>
+                <option value="">Elegí la carrera</option>
+                {CAREERS.map((item) => (
+                  <option key={item.name} value={item.name}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         )}
         {action === "registrar" && (
           <div className="mt-2 flex flex-col gap-2">
