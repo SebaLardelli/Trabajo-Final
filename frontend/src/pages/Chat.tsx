@@ -161,7 +161,6 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
 }
 
 type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar" | "alumno";
-type CareerAsk = "" | "cuales" | "cuantos" | "alquilar" | "autores" | "otra";
 type StudentRow = { email: string; name: string; career: string };
 type StockBook = { id: string; title: string; copies: number };
 
@@ -178,7 +177,6 @@ export const Chat = () => {
   const [bookId, setBookId] = useState("");
   const [amount, setAmount] = useState(1);
   const [career, setCareer] = useState("");
-  const [careerAsk, setCareerAsk] = useState<CareerAsk>("");
   const [author, setAuthor] = useState("");
   const [title, setTitle] = useState("");
   const [pages, setPages] = useState("");
@@ -215,18 +213,15 @@ export const Chat = () => {
     }
   }
 
-  function careerQuestion(name: string, ask: CareerAsk): string {
-    if (!name || !ask) return "";
-    if (ask === "cuales") return `¿Cuáles son los libros de ${name}? Listá cada uno con autor, páginas y cuántos hay disponibles para alquilar.`;
-    if (ask === "cuantos") return `¿Cuántos libros de ${name} hay?`;
-    if (ask === "alquilar") return `¿Qué libros de ${name} se pueden alquilar? De cada uno mostrá autor, páginas y disponibles.`;
-    if (ask === "autores") return `¿Qué autores hay en los libros de ${name}?`;
-    return `Sobre la carrera ${name}: `;
+  function withCareer(name: string, current: string): string {
+    const rest = current.replace(/^Carrera: .*?\.\s*/, "");
+    if (!name) return rest;
+    return rest ? `Carrera: ${name}. ${rest}` : `Carrera: ${name}. `;
   }
 
   function questionFor(next: Action, chosen = book, added = amount): string {
     if (next === "prestamos") return isAdmin ? "¿Qué préstamos tienen los alumnos?" : "¿Cuáles son mis préstamos?";
-    if (next === "sala") return careerQuestion(career, careerAsk);
+    if (next === "sala") return career ? `Carrera: ${career}. ` : "";
     if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
     if (next === "sumar" && chosen && added >= 1) return `Sumá ${added} ejemplares del libro "${chosen.title}".`;
     if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}". Si no es ese, no borres.`;
@@ -324,7 +319,7 @@ export const Chat = () => {
           Acción
           <select className="field font-normal" value={action} onChange={(event) => chooseAction(event.target.value as Action)}>
             <option value="">Elegí una acción</option>
-            <option value="sala">{isAdmin ? "Libros de una carrera" : "Preguntar por una carrera"}</option>
+            <option value="sala">Mencionar una carrera</option>
             <option value="autor">Libros de un autor</option>
             <option value="prestamos">{isAdmin ? "Préstamos de los alumnos" : "Mis préstamos"}</option>
             {isAdmin && <option value="sumar">Sumar ejemplares</option>}
@@ -334,28 +329,15 @@ export const Chat = () => {
           </select>
         </label>
         {action === "sala" && (
-          <div className="mt-2 flex flex-col gap-2">
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
-              Carrera
-              <select className="field font-normal" value={career} onChange={(event) => { setCareer(event.target.value); setDraft(careerQuestion(event.target.value, careerAsk)); }}>
-                <option value="">Elegí la carrera</option>
-                {CAREERS.map((item) => (
-                  <option key={item.name} value={item.name}>{item.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
-              Pregunta
-              <select className="field font-normal" value={careerAsk} onChange={(event) => { const ask = event.target.value as CareerAsk; setCareerAsk(ask); setDraft(careerQuestion(career, ask)); }}>
-                <option value="">Elegí qué preguntar</option>
-                <option value="cuales">Cuáles son los libros</option>
-                <option value="cuantos">Cuántos libros hay</option>
-                <option value="alquilar">Cuáles se pueden alquilar</option>
-                <option value="autores">Qué autores hay</option>
-                <option value="otra">Otra pregunta sobre esa carrera</option>
-              </select>
-            </label>
-          </div>
+          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
+            Carrera
+            <select className="field font-normal" value={career} onChange={(event) => { const name = event.target.value; setCareer(name); setDraft((current) => withCareer(name, current)); }}>
+              <option value="">Elegí la carrera</option>
+              {CAREERS.map((item) => (
+                <option key={item.name} value={item.name}>{item.name}</option>
+              ))}
+            </select>
+          </label>
         )}
         {action === "autor" && (
           <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
@@ -461,7 +443,7 @@ export const Chat = () => {
         {error && <p className="text-sm text-stamp">{error}</p>}
       </div>
       <form onSubmit={send} className="flex gap-2">
-        <input value={draft} onChange={(event) => setDraft(event.target.value)} className="field flex-1" placeholder="Escribí tu pregunta" maxLength={1000} />
+        <input value={draft} onChange={(event) => setDraft(event.target.value)} className="field flex-1" placeholder={action === "sala" ? "Escribí qué querés saber de esa carrera" : "Escribí tu pregunta"} maxLength={1000} />
         {pending ? (
           <button type="button" className="btn-ghost" onClick={() => abort?.abort()}>
             Cancelar
