@@ -199,6 +199,7 @@ function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) 
 }
 
 type Action = "" | "sala" | "autor" | "prestamos" | "sumar" | "eliminar" | "registrar" | "alumno";
+type CareerAsk = "" | "cuales" | "cuantos" | "alquilar" | "autores" | "otra";
 type StudentRow = { email: string; name: string; career: string };
 type StockBook = { id: string; title: string; copies: number };
 
@@ -215,6 +216,7 @@ export const Chat = () => {
   const [bookId, setBookId] = useState("");
   const [amount, setAmount] = useState(1);
   const [career, setCareer] = useState("");
+  const [careerAsk, setCareerAsk] = useState<CareerAsk>("");
   const [author, setAuthor] = useState("");
   const [authors, setAuthors] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
@@ -252,15 +254,18 @@ export const Chat = () => {
     }
   }
 
-  function withCareer(name: string, current: string): string {
-    const rest = current.replace(/^Carrera: .*?\.\s*/, "");
-    if (!name) return rest;
-    return rest ? `Carrera: ${name}. ${rest}` : `Carrera: ${name}. `;
+  function careerQuestion(name: string, ask: CareerAsk): string {
+    if (!name || !ask) return "";
+    if (ask === "cuales") return `¿Cuáles son los libros de ${name}? Listá cada uno con autor, páginas y cuántos hay disponibles para alquilar.`;
+    if (ask === "cuantos") return `¿Cuántos libros de ${name} hay?`;
+    if (ask === "alquilar") return `¿Qué libros de ${name} se pueden alquilar? De cada uno mostrá autor, páginas y disponibles.`;
+    if (ask === "autores") return `¿Qué autores hay en los libros de ${name}?`;
+    return `Carrera: ${name}. `;
   }
 
   function questionFor(next: Action, chosen = book, added = amount): string {
     if (next === "prestamos") return isAdmin ? "¿Qué préstamos tienen los alumnos?" : "¿Cuáles son mis préstamos?";
-    if (next === "sala") return career ? `Carrera: ${career}. ` : "";
+    if (next === "sala") return careerQuestion(career, careerAsk);
     if (next === "autor" && author.trim()) return `¿Qué libros de ${author.trim()} hay?`;
     if (next === "sumar" && chosen && added >= 1) return `Sumá ${added} ejemplares del libro "${chosen.title}".`;
     if (next === "eliminar" && chosen) return `Eliminá el libro "${chosen.title}". Si no es ese, no borres.`;
@@ -385,15 +390,28 @@ export const Chat = () => {
           </select>
         </label>
         {action === "sala" && (
-          <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
-            Carrera
-            <select className="field font-normal" value={career} onChange={(event) => { const name = event.target.value; setCareer(name); setDraft((current) => withCareer(name, current)); }}>
-              <option value="">Elegí la carrera</option>
-              {CAREERS.map((item) => (
-                <option key={item.name} value={item.name}>{item.name}</option>
-              ))}
-            </select>
-          </label>
+          <div className="mt-2 flex flex-col gap-2">
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Carrera
+              <select className="field font-normal" value={career} onChange={(event) => { const name = event.target.value; setCareer(name); setDraft(careerQuestion(name, careerAsk)); }}>
+                <option value="">Elegí la carrera</option>
+                {CAREERS.map((item) => (
+                  <option key={item.name} value={item.name}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Tipo de pregunta
+              <select className="field font-normal" value={careerAsk} onChange={(event) => { const ask = event.target.value as CareerAsk; setCareerAsk(ask); setDraft(careerQuestion(career, ask)); }}>
+                <option value="">Elegí el tipo de pregunta</option>
+                <option value="cuales">Cuáles son los libros</option>
+                <option value="alquilar">Cuáles se pueden alquilar</option>
+                <option value="autores">Qué autores hay</option>
+                <option value="cuantos">Cuántos libros hay</option>
+                <option value="otra">Otra pregunta</option>
+              </select>
+            </label>
+          </div>
         )}
         {action === "autor" && (
           <label className="mt-2 flex flex-col gap-1.5 text-sm font-medium">
