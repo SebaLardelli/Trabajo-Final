@@ -16,7 +16,7 @@ export class BookError extends Error {
 }
 
 function buildFilter(query: ListBooksQuery): QueryFilter<IBookDocument> {
-  const filter: QueryFilter<IBookDocument> = {};
+  const filter: QueryFilter<IBookDocument> = { deletedAt: null };
   if (query.search) {
     const safeSearch = escapeRegex(query.search);
     filter.$or = [
@@ -63,7 +63,7 @@ export async function listBooks(query: ListBooksQuery): Promise<Paginated<IBookD
 
 export async function getBook(id: string) {
   if (!isValidObjectId(id)) throw new BookError(400, "El id no es valido");
-  const book = await Book.findById(id);
+  const book = await Book.findOne({ _id: id, deletedAt: null });
   if (!book) throw new BookError(404, "Libro no encontrado");
   return book;
 }
@@ -80,6 +80,8 @@ export async function createBook(input: CreateBookInput) {
 
 export async function updateBook(id: string, input: UpdateBookInput) {
   if (!isValidObjectId(id)) throw new BookError(400, "El id no es valido");
+  const current = await Book.findOne({ _id: id, deletedAt: null });
+  if (!current) throw new BookError(404, "Libro no encontrado");
   if (input.copies !== undefined) {
     const onLoan = await countActiveLoans(id);
     if (input.copies < onLoan) {
@@ -94,13 +96,20 @@ export async function updateBook(id: string, input: UpdateBookInput) {
   return fresh;
 }
 
-export async function deleteBook(id: string) {
+export async function deleteBook(id: string, hard = false) {
   if (!isValidObjectId(id)) throw new BookError(400, "El id no es valido");
+  const book = await Book.findById(id);
+  if (!book || (!hard && book.deletedAt)) throw new BookError(404, "Libro no encontrado");
   const onLoan = await countActiveLoans(id);
   if (onLoan > 0) {
     throw new BookError(409, "Hay ejemplares prestados. No se puede eliminar el título hasta que vuelvan.");
   }
-  const book = await Book.findByIdAndDelete(id);
-  if (!book) throw new BookError(404, "Libro no encontrado");
+  if (hard) {
+    await book.deleteOne();
+    return book;
+  }
+  book.deletedAt = new Date();
+  book.available = false;
+  await book.save();
   return book;
 }

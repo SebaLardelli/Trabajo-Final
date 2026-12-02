@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { formatDay } from "../lib/days";
 import { demoLoans, demoReturn } from "../lib/demo-loans";
 import { getErrorMessage } from "../lib/api";
 import { gaveBook } from "../lib/notice-copy";
-import { listMyLoans, returnLoan } from "../services/loans";
+import { useListMyLoansQuery, useReturnLoanMutation } from "../store/loansApi";
 import type { LoanRecord } from "../types/loan";
 
 function rank(status: LoanRecord["status"]): number {
@@ -24,30 +24,17 @@ function sorted(loans: LoanRecord[]): LoanRecord[] {
 }
 
 export const RentedBooks = ({ variant }: { variant: "page" | "home" }) => {
-  const [loans, setLoans] = useState<LoanRecord[]>(() => sorted(demoLoans()));
+  const mine = useListMyLoansQuery();
+  const [returnLoan] = useReturnLoanMutation();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(true);
-
-  const load = async () => {
-    const local = sorted(demoLoans());
-    setSyncing(true);
-    try {
-      const remote = await listMyLoans();
-      setLoans(sorted([...remote, ...local]));
-      setError(null);
-    } catch {
-      setLoans(local);
-      setError(local.length === 0 ? "No se pudo leer el listado en el servidor." : null);
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const [demoTick, setDemoTick] = useState(0);
+  const local = sorted(demoLoans());
+  void demoTick;
+  const loans = sorted([...(mine.data ?? []), ...local]);
+  const syncing = mine.isLoading;
+  const loadError = mine.isError && local.length === 0 ? "No se pudo leer el listado en el servidor." : error;
 
   const giveBack = async (loan: LoanRecord) => {
     setPendingId(loan._id);
@@ -57,11 +44,12 @@ export const RentedBooks = ({ variant }: { variant: "page" | "home" }) => {
         const result = demoReturn(loan.bookId);
         if (result.error) setError(result.error);
         else setNotice(gaveBook(loan.dueDate));
+        setDemoTick((current) => current + 1);
       } else {
-        await returnLoan(loan._id);
+        await returnLoan(loan._id).unwrap();
         setNotice(gaveBook(loan.dueDate));
+        setError(null);
       }
-      await load();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -88,7 +76,7 @@ export const RentedBooks = ({ variant }: { variant: "page" | "home" }) => {
           </Link>
         )}
       </div>
-      {variant === "page" && error && <p className="alert mt-4">{error}</p>}
+      {variant === "page" && loadError && <p className="alert mt-4">{loadError}</p>}
       {notice && <p className="alert-ok mt-4">{notice}</p>}
       {visible.length === 0 ? (
         <p className="mt-6 text-muted">{syncing ? "Buscando tus préstamos…" : "Todavía no pediste ningún libro."}</p>

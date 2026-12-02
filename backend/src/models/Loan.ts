@@ -1,6 +1,6 @@
 import { Schema, model, Document, Model, Types } from "mongoose";
 
-export type LoanStatus = "active" | "returned" | "overdue";
+export type LoanStatus = "active" | "returned" | "overdue" | "cancelled";
 
 export interface ILoan {
   book: Types.ObjectId;
@@ -14,6 +14,7 @@ export interface ILoan {
   returnedAt: Date | null;
   status: LoanStatus;
   overdueNotifiedAt: Date | null;
+  deletedAt: Date | null;
 }
 
 export interface ILoanDocument extends ILoan, Document {
@@ -31,8 +32,9 @@ const loanSchema = new Schema<ILoanDocument>(
     startDate: { type: Date, required: true },
     dueDate: { type: Date, required: true },
     returnedAt: { type: Date, default: null },
-    status: { type: String, enum: ["active", "returned", "overdue"], default: "active" },
+    status: { type: String, enum: ["active", "returned", "overdue", "cancelled"], default: "active" },
     overdueNotifiedAt: { type: Date, default: null },
+    deletedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

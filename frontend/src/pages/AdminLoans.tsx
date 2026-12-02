@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { authClient } from "../lib/auth-client";
 import { addDays, formatDay, todayKey } from "../lib/days";
 import { getErrorMessage } from "../lib/api";
-import { borrowBook, listLoans, loanSummary, returnLoan, updateLoanDates } from "../services/loans";
-import { listBooks } from "../services/books";
-import type { Book } from "../types/book";
+import { useListBooksQuery } from "../store/booksApi";
+import { useBorrowBookMutation, useDeleteLoanMutation, useListLoansQuery, useLoanSummaryQuery, useReturnLoanMutation, useUpdateLoanMutation } from "../store/loansApi";
 import type { LoanRecord, LoanSummary } from "../types/loan";
 
 interface ListedUser {
@@ -20,15 +20,14 @@ const PAGE = 10;
 function statusLabel(status: LoanRecord["status"]): string {
   if (status === "overdue") return "Vencido";
   if (status === "returned") return "Devuelto";
+  if (status === "cancelled") return "Cancelado";
   return "En préstamo";
 }
 
 export const AdminLoans = () => {
-  const [summary, setSummary] = useState<LoanSummary>(emptySummary);
-  const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [users, setUsers] = useState<ListedUser[]>([]);
-  const [books, setBooks] = useState<Book[]>([]);
   const [query, setQuery] = useState("");
+  const [bookSearch, setBookSearch] = useState("");
   const [filter, setFilter] = useState<"" | LoanRecord["status"]>("");
   const [readerId, setReaderId] = useState("");
   const [bookId, setBookId] = useState("");
@@ -37,31 +36,26 @@ export const AdminLoans = () => {
   const [drafts, setDrafts] = useState<Record<string, { startDate: string; dueDate: string }>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<{ loan: LoanRecord; hard: boolean } | null>(null);
 
-  const load = async (nextPage = page, status: "" | LoanRecord["status"] = filter) => {
-    setLoading(true);
-    try {
-      const [nextSummary, listed] = await Promise.all([
-        loanSummary(),
-        listLoans({ status: status || undefined, page: nextPage, limit: PAGE }),
-      ]);
-      setSummary(nextSummary);
-      setLoans(listed.data);
-      setTotal(listed.meta.total);
-      setTotalPages(listed.meta.totalPages);
-      setDrafts(Object.fromEntries(listed.data.map((loan) => [loan._id, { startDate: loan.startDate, dueDate: loan.dueDate }])));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const summaryQuery = useLoanSummaryQuery();
+  const loansQuery = useListLoansQuery({ status: filter || undefined, page, limit: PAGE });
+  const booksQuery = useListBooksQuery({ search: bookSearch, page: 1, limit: 20 });
+  const [borrow, borrowState] = useBorrowBookMutation();
+  const [updateLoan, updateState] = useUpdateLoanMutation();
+  const [giveBackLoan, returnState] = useReturnLoanMutation();
+  const [removeLoan, removeState] = useDeleteLoanMutation();
+
+  const summary = summaryQuery.data ?? emptySummary;
+  const loans = loansQuery.data?.data ?? [];
+  const books = booksQuery.data?.data ?? [];
+  const total = loansQuery.data?.meta.total ?? 0;
+  const totalPages = Math.max(1, loansQuery.data?.meta.totalPages ?? 1);
+  const loading = loansQuery.isLoading || loansQuery.isFetching;
+  const pending = borrowState.isLoading || updateState.isLoading || returnState.isLoading || removeState.isLoading;
 
   useEffect(() => {
-    load().catch((err: unknown) => setError(getErrorMessage(err)));
     void authClient.admin.listUsers({ query: { limit: 100 } }).then(({ data, error: listError }) => {
       if (listError) return;
       setUsers(
@@ -76,13 +70,17 @@ export const AdminLoans = () => {
   }, []);
 
   useEffect(() => {
-    const handle = window.setTimeout(() => {
-      listBooks({ search: query, page: 1, limit: 20 })
-        .then((result) => setBooks(result.data))
-        .catch(() => setBooks([]));
-    }, 250);
+    const handle = window.setTimeout(() => setBookSearch(query.trim()), 250);
     return () => window.clearTimeout(handle);
   }, [query]);
+
+  useEffect(() => {
+    setDrafts(Object.fromEntries(loans.map((loan) => [loan._id, { startDate: loan.startDate, dueDate: loan.dueDate }])));
+  }, [loansQuery.data]);
+
+  useEffect(() => {
+    if (loansQuery.isError) setError(getErrorMessage(loansQuery.error));
+  }, [loansQuery.isError, loansQuery.error]);
 
   const create = async () => {
     setError(null);
@@ -91,15 +89,11 @@ export const AdminLoans = () => {
       setError("Elegí un alumno y un libro.");
       return;
     }
-    setPending(true);
     try {
-      const loan = await borrowBook({ bookId, userId: readerId, startDate, dueDate });
+      const loan = await borrow({ bookId, userId: readerId, startDate, dueDate }).unwrap();
       setNotice(`Préstamo cargado: ${loan.title} para ${loan.userName}.`);
-      await load();
     } catch (err) {
       setError(getErrorMessage(err));
-    } finally {
-      setPending(false);
     }
   };
 
@@ -107,29 +101,38 @@ export const AdminLoans = () => {
     const draft = drafts[loan._id];
     if (!draft) return;
     setError(null);
-    setPending(true);
     try {
-      await updateLoanDates(loan._id, draft);
+      await updateLoan({ id: loan._id, ...draft }).unwrap();
       setNotice(`Fechas actualizadas para ${loan.title}. El alumno recibe un aviso.`);
-      await load();
     } catch (err) {
       setError(getErrorMessage(err));
-    } finally {
-      setPending(false);
     }
   };
 
   const giveBack = async (loan: LoanRecord) => {
     setError(null);
-    setPending(true);
     try {
-      await returnLoan(loan._id);
+      await giveBackLoan(loan._id).unwrap();
       setNotice(`${loan.userName} devolvió ${loan.title}. Le avisamos.`);
-      await load();
     } catch (err) {
       setError(getErrorMessage(err));
-    } finally {
-      setPending(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setError(null);
+    try {
+      await removeLoan({ id: pendingDelete.loan._id, hard: pendingDelete.hard }).unwrap();
+      setNotice(
+        pendingDelete.hard
+          ? `Se borró el préstamo de ${pendingDelete.loan.title}.`
+          : `Se canceló el préstamo de ${pendingDelete.loan.title}.`,
+      );
+      setPendingDelete(null);
+    } catch (err) {
+      setError(getErrorMessage(err));
+      setPendingDelete(null);
     }
   };
 
@@ -227,7 +230,6 @@ export const AdminLoans = () => {
             onClick={() => {
               setFilter(value);
               setPage(1);
-              load(1, value).catch((err: unknown) => setError(getErrorMessage(err)));
             }}
           >
             {label}
@@ -287,16 +289,26 @@ export const AdminLoans = () => {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    {loan.status !== "returned" && (
-                      <div className="flex gap-2">
-                        <button type="button" className="btn-ghost text-sm" disabled={pending} onClick={() => void saveDates(loan)}>
-                          Fechas
-                        </button>
-                        <button type="button" className="btn-ghost text-sm" disabled={pending} onClick={() => void giveBack(loan)}>
-                          Devolvió
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {loan.status !== "returned" && (
+                        <>
+                          <button type="button" className="btn-ghost text-sm" disabled={pending} onClick={() => void saveDates(loan)}>
+                            Fechas
+                          </button>
+                          <button type="button" className="btn-ghost text-sm" disabled={pending} onClick={() => void giveBack(loan)}>
+                            Devolvió
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost text-sm text-danger"
+                        disabled={pending}
+                        onClick={() => setPendingDelete({ loan, hard: false })}
+                      >
+                        Eliminar
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -313,34 +325,30 @@ export const AdminLoans = () => {
       </div>
       <p className="mt-3 text-center text-sm text-muted">{total} préstamos</p>
       <div className="mt-3 flex items-center justify-center gap-3">
-        <button
-          type="button"
-          className="btn-ghost"
-          disabled={page <= 1 || loading}
-          onClick={() => {
-            const next = page - 1;
-            setPage(next);
-            load(next).catch((err: unknown) => setError(getErrorMessage(err)));
-          }}
-        >
+        <button type="button" className="btn-ghost" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>
           Anterior
         </button>
         <span className="text-sm text-muted">
           Página {page} de {totalPages}
         </span>
-        <button
-          type="button"
-          className="btn-ghost"
-          disabled={page >= totalPages || loading}
-          onClick={() => {
-            const next = page + 1;
-            setPage(next);
-            load(next).catch((err: unknown) => setError(getErrorMessage(err)));
-          }}
-        >
+        <button type="button" className="btn-ghost" disabled={page >= totalPages || loading} onClick={() => setPage((current) => current + 1)}>
           Siguiente
         </button>
       </div>
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Eliminar préstamo"
+        message={
+          pendingDelete
+            ? `¿Eliminar el préstamo de ${pendingDelete.loan.title} para ${pendingDelete.loan.userName}?`
+            : ""
+        }
+        pending={removeState.isLoading}
+        hard={pendingDelete?.hard ?? false}
+        onHardChange={(hard) => setPendingDelete((current) => (current ? { ...current, hard } : current))}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </section>
   );
 };

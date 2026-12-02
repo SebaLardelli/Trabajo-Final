@@ -1,39 +1,27 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { formatDay } from "../lib/days";
 import { speakNotice } from "../lib/notice-copy";
 import { demoNotices, markDemoNoticesRead } from "../lib/demo-loans";
 import { getErrorMessage } from "../lib/api";
-import { listNotices, markNoticesRead } from "../services/loans";
+import { useListNoticesQuery, useMarkNoticesReadMutation } from "../store/loansApi";
 import type { NoticeItem } from "../types/loan";
 
 export const Notices = () => {
-  const [notices, setNotices] = useState<NoticeItem[]>([]);
+  const noticesQuery = useListNoticesQuery();
+  const [markNoticesRead] = useMarkNoticesReadMutation();
   const [error, setError] = useState<string | null>(null);
-
-  const load = async () => {
-    const local = demoNotices().map((item) => ({ ...item }));
-    try {
-      const remote = await listNotices();
-      setNotices([...remote, ...local]);
-      setError(null);
-    } catch {
-      setNotices(local);
-      if (local.length === 0) setError("No se pudieron leer los avisos del servidor.");
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const local = demoNotices().map((item) => ({ ...item }));
+  const notices: NoticeItem[] = [...(noticesQuery.data ?? []), ...local];
+  const loadError = noticesQuery.isError && local.length === 0 ? "No se pudieron leer los avisos del servidor." : error;
 
   const markAll = async () => {
     markDemoNoticesRead();
     try {
-      await markNoticesRead();
+      await markNoticesRead().unwrap();
+      setError(null);
     } catch (err) {
       setError(getErrorMessage(err));
     }
-    await load();
   };
 
   return (
@@ -49,7 +37,7 @@ export const Notices = () => {
           </button>
         )}
       </div>
-      {error && <p className="alert mt-4">{error}</p>}
+      {loadError && <p className="alert mt-4">{loadError}</p>}
       <ul className="mt-6 flex flex-col gap-3">
         {notices.map((notice) => {
           const spoken = speakNotice(notice.kind, `${notice.title} ${notice.body}`);

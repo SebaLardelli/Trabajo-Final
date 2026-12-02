@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import Book from "../models/Book.js";
 import Loan from "../models/Loan.js";
-import { listLoans as findLoans, listMyLoans as findMyLoans } from "../services/loans.service.js";
+import { deleteLoan as removeLoan, getLoan, listLoans as findLoans, listMyLoans as findMyLoans } from "../services/loans.service.js";
 import { CreateLoanInput, ListLoansQuery, UpdateLoanInput } from "../schemas/loan.schema.js";
 import {
   LoanError,
@@ -39,13 +39,14 @@ export async function loanSummary(_req: Request, res: Response): Promise<void> {
   try {
     await refreshOverdue();
     const [titles, copiesAgg, open, overdue, returned] = await Promise.all([
-      Book.countDocuments(),
+      Book.countDocuments({ deletedAt: null }),
       Book.aggregate<{ copies: number; onLoan: number }>([
+        { $match: { deletedAt: null } },
         { $group: { _id: null, copies: { $sum: "$copies" }, onLoan: { $sum: "$onLoan" } } },
       ]),
-      Loan.countDocuments({ returnedAt: null, status: "active" }),
-      Loan.countDocuments({ returnedAt: null, status: "overdue" }),
-      Loan.countDocuments({ status: "returned" }),
+      Loan.countDocuments({ returnedAt: null, deletedAt: null, status: "active" }),
+      Loan.countDocuments({ returnedAt: null, deletedAt: null, status: "overdue" }),
+      Loan.countDocuments({ deletedAt: null, status: "returned" }),
     ]);
     const stock = copiesAgg[0] ?? { copies: 0, onLoan: 0 };
     res.status(200).json({
@@ -123,6 +124,29 @@ export async function updateLoan(
     res.status(200).json(presentLoan(loan));
   } catch (error) {
     sendError(res, error, "No se pudieron actualizar las fechas");
+  }
+}
+
+function wantsHardDelete(req: Request): boolean {
+  const value = req.query.hard;
+  if (Array.isArray(value)) return value[0] === "true";
+  return value === "true";
+}
+
+export async function getLoanById(req: Request<{ id: string }>, res: Response): Promise<void> {
+  try {
+    res.status(200).json(await getLoan(req.params.id));
+  } catch (error) {
+    sendError(res, error, "No se pudo obtener el préstamo");
+  }
+}
+
+export async function deleteLoanById(req: Request<{ id: string }>, res: Response): Promise<void> {
+  try {
+    await removeLoan(req.params.id, wantsHardDelete(req));
+    res.status(204).send();
+  } catch (error) {
+    sendError(res, error, "No se pudo eliminar el préstamo");
   }
 }
 

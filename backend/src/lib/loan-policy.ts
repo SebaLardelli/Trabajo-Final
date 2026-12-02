@@ -81,9 +81,9 @@ export function presentLoan(loan: ILoanDocument): LoanView {
 
 export async function refreshStock(bookId: string): Promise<void> {
   if (!isValidObjectId(bookId)) return;
-  const onLoan = await Loan.countDocuments({ book: bookId, returnedAt: null });
+  const onLoan = await Loan.countDocuments({ book: bookId, returnedAt: null, deletedAt: null });
   const book = await Book.findById(bookId);
-  if (!book) return;
+  if (!book || book.deletedAt) return;
   const copies = Math.max(0, book.copies ?? 0);
   book.copies = copies;
   book.onLoan = onLoan;
@@ -93,9 +93,9 @@ export async function refreshStock(bookId: string): Promise<void> {
 
 export async function reconcileStock(): Promise<void> {
   const [books, counts] = await Promise.all([
-    Book.find().select("_id copies"),
+    Book.find({ deletedAt: null }).select("_id copies"),
     Loan.aggregate<{ _id: mongoose.Types.ObjectId; onLoan: number }>([
-      { $match: { returnedAt: null } },
+      { $match: { returnedAt: null, deletedAt: null } },
       { $group: { _id: "$book", onLoan: { $sum: 1 } } },
     ]),
   ]);
@@ -121,7 +121,7 @@ let overdueMarkedAt = 0;
 
 async function notifyPendingOverdue(): Promise<void> {
   const today = parseDay(todayKey());
-  const loans = await Loan.find({ returnedAt: null, dueDate: { $lt: today }, overdueNotifiedAt: null }).limit(20);
+  const loans = await Loan.find({ returnedAt: null, deletedAt: null, dueDate: { $lt: today }, overdueNotifiedAt: null }).limit(20);
   for (const loan of loans) await notifyOverdue(loan);
 }
 
@@ -130,7 +130,7 @@ export function refreshOverdue(): Promise<void> {
   if (refreshOverdueTask) return refreshOverdueTask;
   const today = parseDay(todayKey());
   refreshOverdueTask = Loan.updateMany(
-    { returnedAt: null, dueDate: { $lt: today }, status: { $ne: "overdue" } },
+    { returnedAt: null, deletedAt: null, dueDate: { $lt: today }, status: { $ne: "overdue" } },
     { $set: { status: "overdue" } },
   )
     .then(() => {
@@ -152,10 +152,13 @@ export function refreshOverdue(): Promise<void> {
 export async function findReader(userId: string): Promise<Reader | null> {
   const db = mongoose.connection.db;
   if (!db) return null;
-  const doc = await db.collection("user").findOne({ id: userId });
-  if (!doc || typeof doc.id !== "string") return null;
+  const clauses: Record<string, unknown>[] = [{ id: userId }];
+  if (isValidObjectId(userId)) clauses.push({ _id: new mongoose.Types.ObjectId(userId) });
+  const doc = await db.collection("user").findOne({ $or: clauses });
+  if (!doc) return null;
+  const id = typeof doc.id === "string" ? doc.id : String(doc._id);
   return {
-    id: doc.id,
+    id,
     name: typeof doc.name === "string" ? doc.name : "Alumno",
     email: typeof doc.email === "string" ? doc.email : "",
     role: typeof doc.role === "string" ? doc.role : null,
@@ -172,11 +175,11 @@ export async function borrowBook(input: {
   dueDate?: string;
 }): Promise<ILoanDocument> {
   if (!isValidObjectId(input.bookId)) throw new LoanError(400, "El id no es valido");
-  const book = await Book.findById(input.bookId);
+  const book = await Book.findOne({ _id: input.bookId, deletedAt: null });
   if (!book) throw new LoanError(404, "Libro no encontrado");
 
   await refreshOverdue();
-  const open = await Loan.find({ userId: input.reader.id, returnedAt: null });
+  const open = await Loan.find({ userId: input.reader.id, returnedAt: null, deletedAt: null });
   const readerName = input.forSelf ? "Tenés" : `${input.reader.name} tiene`;
   if (open.some((loan) => loan.status === "overdue" || dayKey(loan.dueDate) < todayKey())) {
     throw new LoanError(
@@ -199,7 +202,7 @@ export async function borrowBook(input: {
   }
 
   const copies = Math.max(0, book.copies ?? 0);
-  const onLoan = await Loan.countDocuments({ book: book._id, returnedAt: null });
+  const onLoan = await Loan.countDocuments({ book: book._id, returnedAt: null, deletedAt: null });
   if (copies === 0 || onLoan >= copies) throw new LoanError(409, "No quedan ejemplares de este título.");
 
   const startKey = input.actorIsAdmin && input.startDate ? input.startDate : todayKey();
@@ -231,7 +234,7 @@ export async function borrowBook(input: {
 
 export async function returnLoan(loanId: string, actor: Reader): Promise<ILoanDocument> {
   if (!isValidObjectId(loanId)) throw new LoanError(400, "El id no es valido");
-  const loan = await Loan.findById(loanId);
+  const loan = await Loan.findOne({ _id: loanId, deletedAt: null });
   if (!loan) throw new LoanError(404, "Préstamo no encontrado");
   if (actor.role !== "admin" && loan.userId !== actor.id) {
     throw new LoanError(403, "Solo podés devolver tus propios libros.");
@@ -255,7 +258,7 @@ export async function returnLoan(loanId: string, actor: Reader): Promise<ILoanDo
 }
 
 export async function returnOwnCopy(actor: Reader, bookId: string): Promise<ILoanDocument> {
-  const loan = await Loan.findOne({ book: bookId, userId: actor.id, returnedAt: null });
+  const loan = await Loan.findOne({ book: bookId, userId: actor.id, returnedAt: null, deletedAt: null });
   if (!loan) throw new LoanError(404, "No tenés un ejemplar de este título para devolver.");
   return returnLoan(String(loan._id), actor);
 }
@@ -263,7 +266,7 @@ export async function returnOwnCopy(actor: Reader, bookId: string): Promise<ILoa
 export async function changeLoanDates(loanId: string, startDate: string, dueDate: string): Promise<ILoanDocument> {
   if (!isValidObjectId(loanId)) throw new LoanError(400, "El id no es valido");
   if (dueDate < startDate) throw new LoanError(400, "La devolución no puede ser anterior al inicio.");
-  const loan = await Loan.findById(loanId);
+  const loan = await Loan.findOne({ _id: loanId, deletedAt: null });
   if (!loan) throw new LoanError(404, "Préstamo no encontrado");
   if (loan.returnedAt) throw new LoanError(400, "Ese préstamo ya fue devuelto.");
 
@@ -285,5 +288,5 @@ export async function changeLoanDates(loanId: string, startDate: string, dueDate
 
 export async function countActiveLoans(bookId: string): Promise<number> {
   if (!isValidObjectId(bookId)) return 0;
-  return Loan.countDocuments({ book: bookId, returnedAt: null });
+  return Loan.countDocuments({ book: bookId, returnedAt: null, deletedAt: null });
 }

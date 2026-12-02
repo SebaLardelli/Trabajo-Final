@@ -30,6 +30,10 @@ app.use("/api/agent", agentRouter);
 app.use("/api/loans", loansRouter);
 app.use("/api/notices", noticesRouter);
 
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: { message: "Ruta no encontrada" } });
+});
+
 if (NODE_ENV === "development") {
   app.get("/", (_req: Request, res: Response) => {
     res.send("Biblioteca API");

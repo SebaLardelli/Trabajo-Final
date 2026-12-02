@@ -10,6 +10,7 @@ export interface IBook {
   onLoan: number;
   faculty: string;
   career: string;
+  deletedAt: Date | null;
 }
 
 export interface IBookDocument extends IBook, Document {
@@ -65,6 +66,10 @@ const bookSchema = new Schema<IBookDocument>(
       required: [true, "La carrera es obligatoria"],
       trim: true,
       maxlength: [140, "La carrera no puede superar 140 caracteres"],
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
     },
   },
   { timestamps: true },

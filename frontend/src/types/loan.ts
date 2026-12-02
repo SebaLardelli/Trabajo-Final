@@ -1,4 +1,4 @@
-export type LoanStatus = "active" | "returned" | "overdue";
+export type LoanStatus = "active" | "returned" | "overdue" | "cancelled";
 
 export interface LoanRecord {
   _id: string;

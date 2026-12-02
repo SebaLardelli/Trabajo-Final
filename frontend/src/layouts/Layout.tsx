@@ -3,7 +3,7 @@ import { NavLink, Navigate, Outlet, useLocation } from "react-router";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { UaiMark } from "../components/UaiMark";
 import { signOut, useSession } from "../lib/auth-client";
-import { unreadNotices } from "../services/loans";
+import { useUnreadNoticesQuery } from "../store/loansApi";
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-pill w-full rounded-full px-3 py-2 text-sm font-medium md:w-auto ${
@@ -15,18 +15,9 @@ export const Layout = () => {
   const user = session?.user;
   const isAdmin = user?.role === "admin";
   const [open, setOpen] = useState(false);
-  const [unread, setUnread] = useState(0);
   const location = useLocation();
-
-  useEffect(() => {
-    if (!user || isAdmin) {
-      setUnread(0);
-      return;
-    }
-    unreadNotices()
-      .then(setUnread)
-      .catch(() => setUnread(0));
-  }, [user, isAdmin, location.pathname]);
+  const unreadQuery = useUnreadNoticesQuery(undefined, { skip: !user || isAdmin });
+  const unread = !user || isAdmin || unreadQuery.isError ? 0 : (unreadQuery.data ?? 0);
 
   useEffect(() => {
     setOpen(false);

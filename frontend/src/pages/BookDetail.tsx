@@ -4,59 +4,38 @@ import { findDemoBook, setDemoAvailable } from "../data/catalog";
 import { getErrorMessage } from "../lib/api";
 import { useSession } from "../lib/auth-client";
 import { demoBorrow, demoLoans, demoReturn } from "../lib/demo-loans";
-import { formatDay } from "../lib/days";
+import { formatDay, formatPublished } from "../lib/days";
 import { spineColor } from "../lib/spine";
 import { gaveBook, tookBook } from "../lib/notice-copy";
 import { bookStock } from "../lib/stock";
-import { getBook } from "../services/books";
-import { borrowBook, listMyLoans, returnLoan } from "../services/loans";
-import type { Book } from "../types/book";
+import { useGetBookQuery } from "../store/booksApi";
+import { useBorrowBookMutation, useListMyLoansQuery, useReturnLoanMutation } from "../store/loansApi";
 import type { LoanRecord } from "../types/loan";
 
 export const BookDetail = () => {
   const { id = "" } = useParams();
   const { data: session, isPending } = useSession();
   const user = session?.user;
-  const [book, setBook] = useState<Book | null>(null);
+  const [demoRevision, setDemoRevision] = useState(0);
+  const demo = findDemoBook(id);
+  const bookQuery = useGetBookQuery(id, { skip: !id || Boolean(demo) });
+  const loansQuery = useListMyLoansQuery(undefined, { skip: !user || Boolean(demo) });
+  const [borrowBook, borrowState] = useBorrowBookMutation();
+  const [returnLoan, returnState] = useReturnLoanMutation();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [loans, setLoans] = useState<LoanRecord[]>([]);
+  const [demoLoansState, setDemoLoansState] = useState<LoanRecord[]>([]);
 
   useEffect(() => {
-    let active = true;
-    const demo = findDemoBook(id);
-    if (demo) {
-      setBook(demo);
-      return () => {
-        active = false;
-      };
-    }
-    getBook(id)
-      .then((data) => {
-        if (active) setBook(data);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(getErrorMessage(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
+    setNotice(null);
+    setError(null);
+    if (findDemoBook(id)) setDemoLoansState(demoLoans());
+  }, [id, demoRevision]);
 
-  useEffect(() => {
-    if (!user) {
-      setLoans([]);
-      return;
-    }
-    if (id.startsWith("demo-")) {
-      setLoans(demoLoans());
-      return;
-    }
-    listMyLoans()
-      .then(setLoans)
-      .catch(() => setLoans([]));
-  }, [user, id]);
+  const book = demo ?? bookQuery.data ?? null;
+  const loans = demo ? demoLoansState : (loansQuery.data ?? []);
+  const saving = borrowState.isLoading || returnState.isLoading;
+  const loadError = !demo && bookQuery.isError ? getErrorMessage(bookQuery.error) : error;
 
   const activeLoan = loans.find((loan) => loan.bookId === id && loan.status !== "returned") ?? null;
   const open = loans.filter((loan) => loan.status !== "returned");
@@ -79,7 +58,6 @@ export const BookDetail = () => {
       return;
     }
 
-    setSaving(true);
     setNotice(null);
     try {
       if (book._id.startsWith("demo-")) {
@@ -88,35 +66,28 @@ export const BookDetail = () => {
           setNotice(result.error);
         } else {
           setDemoAvailable(book._id, Boolean(activeLoan));
-          const fresh = findDemoBook(book._id);
-          if (fresh) setBook(fresh);
-          setLoans(demoLoans());
+          setDemoRevision((current) => current + 1);
           setNotice(activeLoan ? gaveBook(activeLoan.dueDate) : tookBook(result.loan?.dueDate ?? ""));
         }
         return;
       }
 
       if (activeLoan) {
-        await returnLoan(activeLoan._id);
+        await returnLoan(activeLoan._id).unwrap();
         setNotice(gaveBook(activeLoan.dueDate));
       } else {
-        const created = await borrowBook({ bookId: book._id });
+        const created = await borrowBook({ bookId: book._id }).unwrap();
         setNotice(tookBook(created.dueDate));
       }
-      const [fresh, mine] = await Promise.all([getBook(book._id), listMyLoans()]);
-      setBook(fresh);
-      setLoans(mine);
     } catch (err: unknown) {
       setNotice(getErrorMessage(err));
-    } finally {
-      setSaving(false);
     }
   };
 
-  if (error) {
+  if (loadError) {
     return (
       <section className="panel max-w-lg p-6">
-        <p className="text-danger">{error}</p>
+        <p className="text-danger">{loadError}</p>
         <Link to="/" className="mt-4 inline-block text-sm font-medium text-brand-700">
           Volver al catálogo
         </Link>
@@ -175,7 +146,7 @@ export const BookDetail = () => {
           </div>
           <div className="rounded-2xl bg-field px-4 py-3">
             <dt className="text-muted">Publicación</dt>
-            <dd className="text-xl font-semibold">{new Date(book.publishedAt).toLocaleDateString("es-AR")}</dd>
+            <dd className="text-xl font-semibold">{formatPublished(book.publishedAt)}</dd>
           </div>
         </dl>
 

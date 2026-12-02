@@ -1,6 +1,6 @@
 # Biblioteca UAI
 
-Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana, sede Rosario. El backend expone el CRUD de libros y de préstamos. Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React que habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción). Un asistente, con LangChain y Groq, consulta esos mismos datos por herramientas.
+Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana, sede Rosario. El backend expone el CRUD de libros y de préstamos. Cada pedido pasa por routes, después por middlewares, controllers, services y models. Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React, con el estado del catálogo y de los préstamos en Redux Toolkit y RTK Query. Habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción). Un asistente, con LangChain y Groq, consulta esos mismos datos por herramientas.
 
 Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano). **Préstamo**: alumno, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
 
@@ -8,7 +8,7 @@ Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (n�
 
 | Integrante | Modelos |
 |---|---|
-| SebaLardelli | Libro y préstamo |
+| Seba Lardelli | Libro y préstamo |
 
 ## URLs
 
@@ -84,12 +84,17 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 | POST | `/api/books` | admin |
 | PUT | `/api/books/:id` | admin |
 | PATCH | `/api/books/:id` | admin |
-| DELETE | `/api/books/:id` | admin |
+| DELETE | `/api/books/:id` | admin. Baja lógica: marca `deletedAt` y el libro deja de listarse |
+| DELETE | `/api/books/:id?hard=true` | admin. Baja física: borra el documento |
 | PATCH | `/api/books/:id/loan` | sesión, con las reglas de préstamo |
 | GET | `/api/loans` | admin |
 | GET | `/api/loans/mine` | sesión |
+| GET | `/api/loans/:id` | admin |
 | POST | `/api/loans` | sesión. El admin puede asignarlo a otro alumno |
+| PUT | `/api/loans/:id` | admin (fechas) |
 | PATCH | `/api/loans/:id` | admin (fechas) |
+| DELETE | `/api/loans/:id` | admin. Baja lógica: el préstamo queda cancelado y deja de listarse |
+| DELETE | `/api/loans/:id?hard=true` | admin. Baja física: borra el documento |
 | POST | `/api/loans/:id/return` | dueño del préstamo o admin |
 | GET | `/api/notices` | sesión |
 | POST | `/api/auth/sign-up/email` | público |
@@ -106,7 +111,9 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 
 `GET /api/books` acepta `search`, `available` (`true` o `false`), `faculty`, `career`, `page` y `limit`.
 
-Crear, editar y eliminar un libro es solo del admin. El alumno solo puede alquilar. Crear responde 201. Sin sesión, 401. Sin permiso, 403. Si el libro no existe, 404. Si Zod rechaza el body, 400.
+Crear, editar y eliminar un libro o un préstamo es solo del admin. El alumno solo puede alquilar y devolver lo suyo. Crear responde 201. Sin sesión, 401. Sin permiso, 403. Si el id no es un ObjectId, 400. Si el documento no existe, 404. Si Zod rechaza el body, 400. Una ruta `/api` que no existe responde 404 en JSON.
+
+La baja lógica no borra el documento: en el libro setea `deletedAt` y en el préstamo lo deja `cancelled`. `GET /api/books`, `GET /api/books/:id` y el listado de préstamos los excluyen. `?hard=true` hace la baja física. Si el libro tiene ejemplares prestados, las dos bajas responden 409.
 
 Un alumno puede retirar hasta 3 libros, de cualquier carrera. Si tiene uno vencido, no puede pedir otro hasta devolverlo. Esos movimientos quedan en `/api/loans` y los avisos en `/api/notices`.
 

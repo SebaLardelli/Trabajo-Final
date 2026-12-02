@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookForm } from "../components/BookForm";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { catalogAuthors, filterDemoBooks } from "../data/catalog";
 import { CAREERS } from "../data/uai";
 import { getErrorMessage } from "../lib/api";
+import { formatPublished } from "../lib/days";
 import type { BookFormValues } from "../schemas/book.schema";
 import { bookStock } from "../lib/stock";
-import { loanSummary } from "../services/loans";
-import { createBook, deleteBook, listBooks, updateBook } from "../services/books";
+import { useCreateBookMutation, useDeleteBookMutation, useListBooksQuery, useUpdateBookMutation } from "../store/booksApi";
+import { useLoanSummaryQuery } from "../store/loansApi";
 import type { Book } from "../types/book";
-import type { LoanSummary } from "../types/loan";
 
 type SortKey = "title" | "author" | "career" | "pages" | "publishedAt" | "copies" | "left" | "onLoan";
 
@@ -36,23 +37,20 @@ function sortValue(book: Book, key: SortKey): string | number {
 }
 
 export const Admin = () => {
-  const [books, setBooks] = useState<Book[]>([]);
   const [editing, setEditing] = useState<Book | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<LoanSummary | null>(null);
-  const [fromPage, setFromPage] = useState(false);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [career, setCareer] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("title");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [reload, setReload] = useState(0);
-  const demoCatalog = useRef(false);
+  const [useDemo, setUseDemo] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ book: Book; hard: boolean } | null>(null);
+  const [createBook] = useCreateBookMutation();
+  const [updateBook] = useUpdateBookMutation();
+  const [deleteBook, deleteState] = useDeleteBookMutation();
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -62,56 +60,49 @@ export const Admin = () => {
     return () => window.clearTimeout(handle);
   }, [query]);
 
+  const listed = useListBooksQuery({
+    page,
+    limit: PAGE,
+    search: search || undefined,
+    career: career || undefined,
+    sort: sortKey,
+    dir: sortDir,
+  });
+  const summaryQuery = useLoanSummaryQuery(undefined, { skip: useDemo });
+
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    const run = async () => {
-      const stock = loanSummary().catch(() => null);
-      const listed = await listBooks({
-        page,
-        limit: PAGE,
-        search: search || undefined,
-        career: career || undefined,
-        sort: sortKey,
-        dir: sortDir,
-      });
-      if (!active) return;
-      if (listed.meta.total > 0) demoCatalog.current = false;
-      else if (!search && !career) demoCatalog.current = true;
-      if (demoCatalog.current) {
-        const all = filterDemoBooks({ page: 1, limit: 500, search, career });
-        const direction = sortDir === "asc" ? 1 : -1;
-        const sorted = [...all.data].sort((a, b) => {
-          const left = sortValue(a, sortKey);
-          const right = sortValue(b, sortKey);
-          if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
-          return String(left).localeCompare(String(right), "es") * direction;
-        });
-        const start = (page - 1) * PAGE;
-        setBooks(sorted.slice(start, start + PAGE));
-        setTotal(all.meta.total);
-        setTotalPages(Math.max(1, Math.ceil(all.meta.total / PAGE)));
-        setFromPage(true);
-        setSummary(null);
-        return;
-      }
-      setBooks(listed.data);
-      setTotal(listed.meta.total);
-      setTotalPages(listed.meta.totalPages);
-      setFromPage(false);
-      setSummary(await stock);
+    if (listed.isError) setError(getErrorMessage(listed.error));
+  }, [listed.isError, listed.error]);
+
+  useEffect(() => {
+    if (!listed.isSuccess || search || career) return;
+    setUseDemo(listed.data.meta.total === 0);
+  }, [listed.isSuccess, listed.data, search, career]);
+
+  const demoPage = useMemo(() => {
+    if (!useDemo) return null;
+    const all = filterDemoBooks({ page: 1, limit: 500, search, career });
+    const direction = sortDir === "asc" ? 1 : -1;
+    const sorted = [...all.data].sort((a, b) => {
+      const left = sortValue(a, sortKey);
+      const right = sortValue(b, sortKey);
+      if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
+      return String(left).localeCompare(String(right), "es") * direction;
+    });
+    const start = (page - 1) * PAGE;
+    return {
+      books: sorted.slice(start, start + PAGE),
+      total: all.meta.total,
+      totalPages: Math.max(1, Math.ceil(all.meta.total / PAGE)),
     };
-    run()
-      .catch((err: unknown) => {
-        if (active) setError(getErrorMessage(err));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [page, search, career, sortKey, sortDir, reload]);
+  }, [useDemo, search, career, sortKey, sortDir, page]);
+
+  const books = useDemo ? (demoPage?.books ?? []) : (listed.data?.data ?? []);
+  const total = useDemo ? (demoPage?.total ?? 0) : (listed.data?.meta.total ?? 0);
+  const totalPages = useDemo ? (demoPage?.totalPages ?? 1) : Math.max(1, listed.data?.meta.totalPages ?? 1);
+  const loading = !useDemo && (listed.isLoading || listed.isFetching);
+  const fromPage = useDemo;
+  const summary = useDemo ? null : (summaryQuery.data ?? null);
 
   const careers = useMemo(
     () => [...CAREERS.map((item) => item.name), "Todas las carreras"].sort((a, b) => a.localeCompare(b, "es")),
@@ -138,30 +129,35 @@ export const Admin = () => {
       return;
     }
     if (editing) {
-      await updateBook(editing._id, values);
+      await updateBook({ id: editing._id, values }).unwrap();
     } else {
-      await createBook(values);
+      await createBook(values).unwrap();
     }
     setEditing(null);
     setFormOpen(false);
-    setReload((current) => current + 1);
   };
 
-  const handleDelete = async (book: Book) => {
+  const askDelete = (book: Book) => {
     if (book._id.startsWith("demo-")) {
       setError("Estos libros son los que se ven en el inicio. Se pueden eliminar cuando quedan guardados en la base.");
       return;
     }
-    if (!window.confirm(`¿Eliminar ${book.title}?`)) return;
+    setError(null);
+    setPendingDelete({ book, hard: false });
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
     try {
-      await deleteBook(book._id);
-      if (editing?._id === book._id) {
+      await deleteBook({ id: pendingDelete.book._id, hard: pendingDelete.hard }).unwrap();
+      if (editing?._id === pendingDelete.book._id) {
         setEditing(null);
         setFormOpen(false);
       }
-      setReload((current) => current + 1);
+      setPendingDelete(null);
     } catch (err) {
       setError(getErrorMessage(err));
+      setPendingDelete(null);
     }
   };
 
@@ -283,7 +279,7 @@ export const Admin = () => {
                 <td className="px-3 py-3">{book.author}</td>
                 <td className="px-3 py-3">{book.career ?? "—"}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{book.pages}</td>
-                <td className="px-3 py-3">{new Date(book.publishedAt).toLocaleDateString("es-AR")}</td>
+                <td className="px-3 py-3">{formatPublished(book.publishedAt)}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{stock.total}</td>
                 <td className={`px-3 py-3 text-right tabular-nums ${stock.left === 0 ? "text-amber-700 dark:text-amber-200" : ""}`}>
                   {stock.left === 0 ? "Sin ejemplares" : stock.left}
@@ -302,7 +298,7 @@ export const Admin = () => {
                     >
                       Editar
                     </button>
-                    <button type="button" className="btn-ghost text-sm text-danger" onClick={() => void handleDelete(book)}>
+                    <button type="button" className="btn-ghost text-sm text-danger" onClick={() => askDelete(book)}>
                       Eliminar
                     </button>
                   </div>
@@ -331,6 +327,17 @@ export const Admin = () => {
           Siguiente
         </button>
       </div>
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Eliminar libro"
+        message={pendingDelete ? `¿Eliminar ${pendingDelete.book.title}?` : ""}
+        confirmLabel="Confirmar"
+        pending={deleteState.isLoading}
+        hard={pendingDelete?.hard ?? false}
+        onHardChange={(hard) => setPendingDelete((current) => (current ? { ...current, hard } : current))}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </section>
   );
 };

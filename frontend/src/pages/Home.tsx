@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { BookCard } from "../components/BookCard";
 import { RentedBooks } from "../components/RentedBooks";
@@ -6,7 +6,7 @@ import { ScrollRail } from "../components/ScrollRail";
 import { useSession } from "../lib/auth-client";
 import { filterDemoBooks } from "../data/catalog";
 import { FACULTIES } from "../data/uai";
-import { listBooks } from "../services/books";
+import { useListBooksQuery } from "../store/booksApi";
 import type { BookList } from "../types/book";
 
 export const Home = () => {
@@ -17,57 +17,28 @@ export const Home = () => {
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [available, setAvailable] = useState<"" | "true" | "false">((params.get("available") as "" | "true" | "false") || "");
   const [page, setPage] = useState(Number(params.get("page") ?? 1) || 1);
-  const [result, setResult] = useState<BookList | null>(null);
-  const [loading, setLoading] = useState(true);
-  const source = useRef<"pending" | "api" | "demo">("pending");
+  const [useDemo, setUseDemo] = useState(false);
+  const query = {
+    page,
+    limit: faculty || career ? 100 : 8,
+    search,
+    available: available || undefined,
+    faculty: faculty || undefined,
+    career: career || undefined,
+  };
+  const listed = useListBooksQuery(query, { skip: useDemo });
+  const demoResult = filterDemoBooks(query);
+  const result: BookList | null = useDemo ? demoResult : (listed.data ?? (listed.isLoading ? demoResult : null));
+  const loading = !useDemo && listed.isFetching && Boolean(listed.data);
 
   useEffect(() => {
-    let active = true;
-    const query = {
-      page,
-      limit: faculty || career ? 100 : 8,
-      search,
-      available: available || undefined,
-      faculty: faculty || undefined,
-      career: career || undefined,
-    };
-
-    if (source.current === "demo") {
-      setResult(filterDemoBooks(query));
-      setLoading(false);
+    if (listed.isError) {
+      setUseDemo(true);
       return;
     }
-
-    if (source.current === "pending") {
-      setResult(filterDemoBooks(query));
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-
-    listBooks(query)
-      .then((data) => {
-        if (!active) return;
-        if (data.meta.total > 0) {
-          source.current = "api";
-          setResult(data);
-        } else {
-          source.current = "demo";
-          setResult(filterDemoBooks(query));
-        }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        source.current = "demo";
-        setResult(filterDemoBooks(query));
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [page, search, available, faculty, career]);
+    if (!listed.isSuccess || search || available || faculty || career) return;
+    if (listed.data.meta.total === 0) setUseDemo(true);
+  }, [listed.isError, listed.isSuccess, listed.data, search, available, faculty, career]);
 
   const writeParams = (next: { faculty?: string; career?: string; search?: string; available?: string; page?: number }) => {
     const query = new URLSearchParams();

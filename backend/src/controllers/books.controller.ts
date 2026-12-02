@@ -90,9 +90,15 @@ export async function loanBook(req: Request<{ id: string }, unknown, LoanBookInp
   }
 }
 
+function wantsHardDelete(req: Request): boolean {
+  const value = req.query.hard;
+  if (Array.isArray(value)) return value[0] === "true";
+  return value === "true";
+}
+
 export async function deleteBook(req: Request, res: Response): Promise<void> {
   try {
-    await removeBook(readId(req.params.id));
+    await removeBook(readId(req.params.id), wantsHardDelete(req));
     res.status(204).send();
   } catch (error) {
     sendBookError(res, error, "No se pudo eliminar el libro");

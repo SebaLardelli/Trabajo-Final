@@ -6,7 +6,7 @@ import { CAREERS, FACULTIES } from "../data/uai";
 import { getErrorMessage } from "../lib/api";
 import { readSSE } from "../lib/sse";
 import { spineColor } from "../lib/spine";
-import { listBooks } from "../services/books";
+import { useLazyListBooksQuery } from "../store/booksApi";
 
 type ChatMessage = { role: "user" | "assistant"; text: string };
 
@@ -230,6 +230,7 @@ export const Chat = () => {
   const [newCareer, setNewCareer] = useState("");
   const [stockNote, setStockNote] = useState("");
   const [stockBusy, setStockBusy] = useState(false);
+  const [loadCatalog] = useLazyListBooksQuery();
 
   const needsBook = action === "sumar" || action === "eliminar";
   const book = books?.find((item) => item.id === bookId);
@@ -245,7 +246,7 @@ export const Chat = () => {
     setStockBusy(true);
     setStockNote("");
     try {
-      const result = await listBooks({ page: 1, limit: 200, sort: "title", dir: "asc" });
+      const result = await loadCatalog({ page: 1, limit: 200, sort: "title", dir: "asc" }).unwrap();
       setBooks(result.data.map((item) => ({ id: item._id, title: item.title, copies: item.copies ?? 0 })));
     } catch (caught) {
       setStockNote(getErrorMessage(caught));
@@ -289,7 +290,7 @@ export const Chat = () => {
     setStockBusy(true);
     setStockNote("");
     try {
-      const result = await listBooks({ page: 1, limit: 500, sort: "author", dir: "asc" });
+      const result = await loadCatalog({ page: 1, limit: 500, sort: "author", dir: "asc" }).unwrap();
       const names = [...new Set(result.data.map((item) => item.author.trim()).filter(Boolean))];
       names.sort((a, b) => a.localeCompare(b, "es"));
       setAuthors(names);

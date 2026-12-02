@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { publishedYear } from "../lib/days";
 import { spineColor } from "../lib/spine";
 import { bookStock } from "../lib/stock";
 import type { Book } from "../types/book";
@@ -13,7 +14,7 @@ function initials(title: string): string {
 }
 
 export const BookCard = ({ book }: { book: Book }) => {
-  const year = new Date(book.publishedAt).getFullYear();
+  const year = publishedYear(book.publishedAt);
 
   return (
     <Link to={`/libros/${book._id}`} className="hover-lift panel flex h-full items-center gap-4 p-4">
