@@ -167,6 +167,43 @@ Las dos versiones se suben al almacenamiento de objetos (compatible con S3: Clou
 
 En el catálogo las tapas cargan en diferido (`loading="lazy"`) y con medidas fijas, así la página no salta. Si un libro no tiene tapa, se muestra el lomo de color con sus iniciales.
 
+#### Almacenamiento en Supabase Storage
+
+El proyecto usa **Supabase Storage** a través de su API compatible con S3. Las imágenes no se guardan en MongoDB ni en el servidor de Render: el backend las sube al bucket y en la base queda solo la URL pública.
+
+Configuración (una sola vez):
+
+1. En Supabase, abrir el proyecto y entrar a **Storage → New bucket**. Crear el bucket `PORTADAS` y marcarlo como **Public**, así las tapas se leen sin autenticación.
+2. En **Storage → Settings → S3 Connection**, copiar el **Endpoint** y la **Region**, y crear un par de claves en **New access key**. La clave secreta se ve una sola vez.
+3. Completar las variables en `backend/.env` (local) y en **Environment** del Web Service de Render (producción):
+
+| Variable | De dónde sale |
+| --- | --- |
+| `STORAGE_ENDPOINT` | Endpoint de S3 Connection: `https://<PROYECTO>.storage.supabase.co/storage/v1/s3` |
+| `STORAGE_REGION` | Region de S3 Connection (por ejemplo `us-east-2`) |
+| `STORAGE_BUCKET` | Nombre exacto del bucket (`PORTADAS`; distingue mayúsculas) |
+| `STORAGE_ACCESS_KEY_ID` | Access key ID generada en el paso 2 |
+| `STORAGE_SECRET_ACCESS_KEY` | Secret access key generada en el paso 2 |
+| `STORAGE_PUBLIC_URL` | `https://<PROYECTO>.supabase.co/storage/v1/object/public/PORTADAS` |
+
+`<PROYECTO>` es el Project ID (Project Settings → General). Las claves nunca se commitean: van solo en `.env` y en Render.
+
+Organización de los archivos en el bucket:
+
+```
+PORTADAS/
+└── covers/
+    └── <id del libro>/
+        ├── <hash>.webp         600×900, detalle del libro
+        └── <hash>-thumb.webp   160×240, tarjeta del catálogo
+```
+
+Administración:
+
+- Las tapas se gestionan desde la app: el admin las sube, reemplaza o quita en el formulario del libro (panel Admin). El servidor borra del bucket los archivos que quedan sin uso.
+- El panel de Supabase (Storage → PORTADAS) sirve para ver los archivos y el espacio usado. No conviene borrar ni renombrar archivos a mano, porque MongoDB guarda las URLs y el libro quedaría con la tapa rota. Para sacar una tapa, usar "Quitar tapa" en la app.
+- Si faltan las variables `STORAGE_*`, el sistema sigue funcionando: los libros se muestran con el lomo de color y la carga de tapas responde 503.
+
 `GET /api/books` acepta `search`, `available` (`true` o `false`), `faculty`, `career`, `page` y `limit`.
 
 Crear, editar y eliminar un libro o un préstamo es solo del admin. El alumno solo puede alquilar y devolver lo suyo. Crear responde 201. Sin sesión, 401. Sin permiso, 403. Si el id no es un ObjectId, 400. Si el documento no existe, 404. Si Zod rechaza el body, 400. Una ruta `/api` que no existe responde 404 en JSON.
