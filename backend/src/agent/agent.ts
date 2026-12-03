@@ -72,6 +72,7 @@ export async function* streamAgent(
   const visible = (ordered || answer)
     .replace(/```[\s\S]*?```/g, "")
     .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book|update_student)\s*\([\s\S]*?\)/g, "")
+    .replace(/[    ]/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (visible) yield { type: "token", text: visible };

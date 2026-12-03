@@ -14,131 +14,140 @@ function forTheReader(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, "")
     .replace(/\b(?:list_books|get_book|list_loans|create_book|add_copies|delete_book|update_student)\s*\([\s\S]*?\)/g, "")
-    .replace(/[‐‑–—]/g, "-")
-    .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${day}/${month}/${year}`)
-    .replace(/([^\n\d])(\d+)\.\s*/g, "$1\n$2. ")
-    .replace(/([a-záéíóúüñ])([A-ZÁÉÍÓÚÜÑ])/g, "$1\n$2")
+    .replace(/[    ]/g, " ")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/(\d{4})-(\d{2})-(\d{2})(?:T[\d:.]+Z?)?/g, (_, year, month, day) => `${day}/${month}/${year}`)
+    .replace(/\r\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-type AnswerItem = { title: string; lines: string[] };
+type Field = { label: string; value: string };
+type AnswerCard = { title: string; fields: Field[]; extra: string[] };
+type AnswerView = { intro: string[]; cards: AnswerCard[]; outro: string[] };
 
-function detailsFrom(rest: string): string[] {
-  const lines: string[] = [];
-  const estado = rest.match(/\b(activo|vencido|devuelto|en sala)\b/i);
-  const desde = rest.match(/desde el (\d{2}\/\d{2}\/\d{4})/i);
-  const hasta = rest.match(/hasta el (\d{2}\/\d{2}\/\d{4})/i);
-  const devuelto = rest.match(/devuelto el (\d{2}\/\d{2}\/\d{4})/i);
-  const ejemplares = rest.match(/(\d+)\s+ejemplares?/i);
-  const enSala = rest.match(/(\d+)\s+en sala/i);
-  const autor = rest.match(/\bde ([A-ZÁÉÍÓÚÑ][^,.]*)/);
-  if (estado) lines.push(`Estado: ${estado[1].toLowerCase()}`);
-  if (desde) lines.push(`Desde: ${desde[1]}`);
-  if (hasta) lines.push(`Hasta: ${hasta[1]}`);
-  if (devuelto && !desde) lines.push(`Devuelto: ${devuelto[1]}`);
-  if (autor) lines.push(`Autor: ${autor[1].trim()}`);
-  if (ejemplares) lines.push(`Ejemplares: ${ejemplares[1]}`);
-  if (enSala) lines.push(`En sala: ${enSala[1]}`);
-  if (lines.length === 0 && rest.trim()) {
-    const name = rest.replace(/\.$/, "").trim();
-    lines.push(/\d/.test(name) ? name : `Autor: ${name}`);
-  }
-  return lines;
+const LABELS: Record<string, string> = {
+  autor: "Autor",
+  autora: "Autor",
+  paginas: "Páginas",
+  hojas: "Páginas",
+  disponibles: "Disponibles",
+  "disponibles para alquilar": "Disponibles",
+  "ejemplares disponibles": "Disponibles",
+  ejemplares: "Ejemplares",
+  "ejemplares totales": "Ejemplares",
+  carrera: "Carrera",
+  facultad: "Facultad",
+  estado: "Estado",
+  desde: "Desde",
+  hasta: "Hasta",
+  devuelto: "Devuelto",
+  alumno: "Alumno",
+  alumna: "Alumno",
+};
+
+function plain(value: string): string {
+  return value.replace(/\*\*|__|`/g, "").replace(/^[\s:-]+|[\s.;,]+$/g, "").trim();
 }
 
-function asItem(line: string): AnswerItem | null {
-  const cleaned = line.replace(/^[-*]\s+/, "").replace(/^\d+\.\s+/, "").replace(/\*\*/g, "").trim();
-  const parts = cleaned.split(/\s+-\s+/);
-  if (parts.length < 2) return null;
-  const title = parts[0].replace(/\.$/, "").trim();
-  if (title.length < 2) return null;
-  const lines = detailsFrom(parts.slice(1).join(" - "));
-  if (lines.length === 0) return null;
-  return { title, lines };
+function labelOf(raw: string): string | null {
+  const key = plain(raw).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  if (LABELS[key]) return LABELS[key];
+  return /^[a-zñ ]{3,30}$/.test(key) ? `${key[0].toUpperCase()}${key.slice(1)}` : null;
 }
 
-function fromTable(raw: string): { intro: string; items: AnswerItem[] } | null {
-  if (!raw.includes("|")) return null;
-  const cells = raw.split("|").map((cell) => cell.trim()).filter((cell) => cell && !/^[-:]+$/.test(cell));
-  const headerAt = cells.findIndex((cell) => /^(libro|páginas|paginas|disponibles|autor)/i.test(cell));
-  if (headerAt < 0) return null;
-  const headers: string[] = [];
-  let index = headerAt;
-  while (index < cells.length && /^(libro|páginas|paginas|disponibles|autor|carrera)/i.test(cells[index])) {
-    headers.push(cells[index].toLowerCase());
-    index += 1;
+function asField(raw: string): Field | null {
+  const match = plain(raw).match(/^([^:]{2,30}):\s*(.+)$/);
+  if (!match) return null;
+  const label = labelOf(match[1]);
+  return label ? { label, value: plain(match[2]) } : null;
+}
+
+function inlineFields(rest: string): { fields: Field[]; extra: string[] } {
+  const fields: Field[] = [];
+  const extra: string[] = [];
+  for (const piece of rest.split(/\s+-\s+|\s*[·|;]\s*|,\s+(?=\d)/).map(plain).filter(Boolean)) {
+    const field = asField(piece);
+    const pages = piece.match(/^(\d+)\s*(?:páginas|paginas|hojas)$/i);
+    const free = piece.match(/^(\d+)\s*(?:ejemplares?\s*)?disponibles?/i);
+    const author = piece.match(/^de\s+(.+)$/i);
+    if (field) fields.push(field);
+    else if (pages) fields.push({ label: "Páginas", value: pages[1] });
+    else if (free) fields.push({ label: "Disponibles", value: free[1] });
+    else if (author) fields.push({ label: "Autor", value: author[1] });
+    else extra.push(piece);
   }
-  const width = Math.max(headers.length, 1);
-  const items: AnswerItem[] = [];
-  while (index < cells.length) {
-    const row = cells.slice(index, index + width);
-    index += width;
-    const title = row[0]?.replace(/\*\*/g, "").trim();
-    if (!title) continue;
-    const lines: string[] = [];
-    headers.forEach((header, column) => {
-      if (column === 0 || header === "libro") return;
-      const value = row[column];
-      if (!value) return;
-      if (header.startsWith("página") || header.startsWith("pagina")) lines.push(`Páginas: ${value}`);
-      else if (header.startsWith("disponible")) lines.push(`Disponibles para alquilar: ${value}`);
-      else if (header.startsWith("autor")) lines.push(`Autor: ${value}`);
-      else lines.push(`${header[0].toUpperCase()}${header.slice(1)}: ${value}`);
+  return { fields, extra };
+}
+
+function fromTable(lines: string[]): AnswerView | null {
+  const start = lines.findIndex((line, index) => line.startsWith("|") && /^\|?[\s:|-]+\|?$/.test(lines[index + 1] ?? "") && (lines[index + 1] ?? "").includes("-"));
+  if (start < 0) return null;
+  const cellsOf = (line: string) => line.replace(/^\||\|$/g, "").split("|").map(plain);
+  const headers = cellsOf(lines[start]);
+  const cards: AnswerCard[] = [];
+  let end = start + 2;
+  for (; end < lines.length && lines[end].startsWith("|"); end += 1) {
+    const cells = cellsOf(lines[end]);
+    if (!cells[0]) continue;
+    const fields = headers.slice(1).flatMap((header, column) => {
+      const value = cells[column + 1];
+      return value ? [{ label: labelOf(header) ?? header, value }] : [];
     });
-    items.push({ title, lines });
+    cards.push({ title: cells[0], fields, extra: [] });
   }
-  if (items.length === 0) return null;
-  const who = cells.slice(0, headerAt).join(" ").trim();
-  const intro = who ? (/[.?!]/.test(who) ? who : `Libros de ${who}`) : "";
-  return { intro, items };
+  if (cards.length === 0) return null;
+  return { intro: lines.slice(0, start).map(plain).filter(Boolean), cards, outro: lines.slice(end).map(plain).filter(Boolean) };
 }
 
-function structureAnswer(raw: string): { intro: string; note: string; items: AnswerItem[] } {
-  const table = fromTable(raw);
-  if (table) return { intro: table.intro, note: "", items: table.items };
-  const text = forTheReader(raw);
-  const rows = text
-    .split(/\n/)
-    .flatMap((line) => line.split(/\.\s+(?=[A-ZÁÉÍÓÚÑ])/))
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const items: AnswerItem[] = [];
-  const intro: string[] = [];
-  const note: string[] = [];
-  let current: AnswerItem | null = null;
+function structureAnswer(text: string): AnswerView {
+  const lines = text.split("\n").map((line) => line.trim());
+  const table = fromTable(lines);
+  if (table) return table;
 
-  const close = () => {
-    if (current) items.push(current);
+  const view: AnswerView = { intro: [], cards: [], outro: [] };
+  let current: AnswerCard | null = null;
+  const open = (title: string, rest = "") => {
+    const parsed = inlineFields(rest);
+    current = { title: plain(title), fields: parsed.fields, extra: parsed.extra };
+    view.cards.push(current);
+  };
+
+  for (const line of lines) {
+    if (!line) continue;
+    const heading = line.match(/^#{1,4}\s+(.+)$/);
+    const bold = line.match(/^(?:[-*•]\s+|\d+[.)]\s+)?\*\*([^*]+?)\*\*:?\s*(.*)$/);
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    if (heading) {
+      open(heading[1]);
+      continue;
+    }
+    if (bold && !asField(line.replace(/^[-*•]\s+/, ""))) {
+      open(bold[1], bold[2]);
+      continue;
+    }
+    const field = asField(bullet ? bullet[1] : line);
+    if (current && field) {
+      (current as AnswerCard).fields.push(field);
+      continue;
+    }
+    if (bullet && !current) {
+      const [title, ...rest] = bullet[1].split(/\s+-\s+/);
+      if (rest.length > 0) {
+        open(title, rest.join(" - "));
+        current = null;
+        continue;
+      }
+    }
+    if (current && bullet) {
+      (current as AnswerCard).extra.push(plain(bullet[1]));
+      continue;
+    }
     current = null;
-  };
-
-  for (const row of rows) {
-    if (/^\*\*[^*]+\*\*$/.test(row) || /^#{1,3}\s+\S/.test(row)) {
-      close();
-      current = { title: row.replace(/\*\*/g, "").replace(/^#{1,3}\s+/, ""), lines: [] };
-      continue;
-    }
-    if (/^[-*]\s+/.test(row) && current) {
-      current.lines.push(row.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""));
-      continue;
-    }
-    const item = asItem(row);
-    if (item) {
-      close();
-      items.push(item);
-      continue;
-    }
-    if (!current && items.length === 0) intro.push(row.replace(/\*\*/g, ""));
-    else if (current) current.lines.push(row.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""));
-    else note.push(row.replace(/\*\*/g, ""));
+    (view.cards.length === 0 ? view.intro : view.outro).push(line);
   }
-  close();
-  return {
-    intro: intro.join(" ").replace(/\s+/g, " ").trim(),
-    note: note.join(" ").replace(/\s+/g, " ").trim(),
-    items,
-  };
+  view.cards = view.cards.filter((card) => card.title.length > 1 && (card.fields.length > 0 || card.extra.length > 0));
+  return view;
 }
 
 function coverInitials(title: string): string {
@@ -147,53 +156,83 @@ function coverInitials(title: string): string {
   return source.slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("");
 }
 
-function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) {
-  if (!text) return <p>{pending ? "…" : ""}</p>;
-  const view = structureAnswer(text);
-  if (view.items.length === 0) {
-    return (
-      <div className="[&_p+p]:mt-3 [&_strong]:font-semibold">
-        <Markdown remarkPlugins={[remarkGfm]}>{forTheReader(text)}</Markdown>
-      </div>
-    );
+function badgeFor(card: AnswerCard): { text: string; tone: "ok" | "warn" | "muted" } | null {
+  const estado = card.fields.find((field) => field.label === "Estado")?.value.toLowerCase();
+  if (estado) {
+    if (estado.includes("venc")) return { text: "Vencido", tone: "warn" };
+    if (estado.includes("devuel")) return { text: "Devuelto", tone: "muted" };
+    return { text: estado[0].toUpperCase() + estado.slice(1), tone: "ok" };
   }
+  const free = card.fields.find((field) => field.label === "Disponibles")?.value;
+  if (free === undefined) return null;
+  const count = Number.parseInt(free, 10);
+  if (Number.isNaN(count)) return null;
+  if (count === 0) return { text: "Sin ejemplares libres", tone: "warn" };
+  return { text: count === 1 ? "1 disponible" : `${count} disponibles`, tone: "ok" };
+}
+
+const BADGE_TONE = {
+  ok: "bg-brand-600/10 text-brand-700",
+  warn: "bg-danger/10 text-danger",
+  muted: "bg-line text-muted",
+};
+
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col gap-2 leading-relaxed [&_li]:ml-5 [&_ol]:list-decimal [&_strong]:font-semibold [&_table]:w-full [&_td]:border-t [&_td]:border-line [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_ul]:list-disc">
+      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+    </div>
+  );
+}
+
+function AnswerCardView({ card }: { card: AnswerCard }) {
+  const badge = badgeFor(card);
+  const isBook = card.fields.some((field) => field.label === "Páginas" || field.label === "Autor");
+  const fields = card.fields.filter((field) => !(badge && (field.label === "Estado" || field.label === "Disponibles")));
+  return (
+    <li className="flex gap-3 rounded-xl border border-line bg-paper p-3">
+      {isBook && (
+        <span className="grid h-16 w-11 shrink-0 place-items-center rounded-lg text-xs font-semibold text-white" style={{ background: spineColor(card.title) }} aria-hidden>
+          {coverInitials(card.title)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <p className="font-semibold leading-snug">{card.title}</p>
+          {badge && <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONE[badge.tone]}`}>{badge.text}</span>}
+        </div>
+        {fields.length > 0 && (
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {fields.map((field) => (
+              <div key={`${field.label}-${field.value}`} className="contents">
+                <dt className="text-muted">{field.label}</dt>
+                <dd className="min-w-0 break-words">{field.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {card.extra.map((line) => (
+          <p key={line} className="mt-1 text-muted">{line}</p>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+function AssistantAnswer({ text, pending }: { text: string; pending: boolean }) {
+  if (!text) return <p className="text-muted">{pending ? "Buscando…" : ""}</p>;
+  const clean = forTheReader(text);
+  const view = structureAnswer(clean);
+  if (view.cards.length === 0) return <Prose text={clean} />;
   return (
     <div className="flex flex-col gap-3">
-      {view.intro && <p>{view.intro}</p>}
-      {view.items.map((item, index) => (
-        <div key={`${item.title}-${index}`} className="rounded-xl border border-line bg-paper px-3 py-3">
-          <div className="flex gap-3">
-            {item.lines.some((line) => line.startsWith("Páginas:") || line.startsWith("Hojas:") || line.startsWith("Autor:")) && (
-              <span
-                className="grid h-16 w-11 shrink-0 place-items-center rounded-lg text-xs font-semibold text-white"
-                style={{ background: spineColor(item.title) }}
-                aria-hidden
-              >
-                {coverInitials(item.title)}
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">{item.title}</p>
-              {item.lines.length > 0 && (
-                <dl className="mt-2 flex flex-col gap-1.5">
-                  {item.lines.map((line) => {
-                    const split = line.indexOf(":");
-                    const label = split > 0 ? line.slice(0, split) : "";
-                    const value = split > 0 ? line.slice(split + 1).trim() : line;
-                    return (
-                      <div key={line}>
-                        {label && <dt className="text-xs text-muted">{label}</dt>}
-                        <dd>{value}</dd>
-                      </div>
-                    );
-                  })}
-                </dl>
-              )}
-            </div>
-          </div>
-        </div>
-      ))}
-      {view.note && <p>{view.note}</p>}
+      {view.intro.length > 0 && <Prose text={view.intro.join("\n\n")} />}
+      <ul className={`grid gap-2 ${view.cards.length > 1 ? "sm:grid-cols-2" : ""}`}>
+        {view.cards.map((card, index) => (
+          <AnswerCardView key={`${card.title}-${index}`} card={card} />
+        ))}
+      </ul>
+      {view.outro.length > 0 && <Prose text={view.outro.join("\n\n")} />}
     </div>
   );
 }
@@ -358,7 +397,7 @@ export const Chat = () => {
       }
       await readSSE(response, ({ event: kind, data }) => {
         if (kind === "token") {
-          updateAssistant((message) => ({ ...message, text: forTheReader(message.text + String(data.text ?? "")) }));
+          updateAssistant((message) => ({ ...message, text: message.text + String(data.text ?? "") }));
         }
         if (kind === "error") setError(String(data.message ?? "El asistente no pudo responder"));
       });

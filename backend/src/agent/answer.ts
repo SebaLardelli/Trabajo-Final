@@ -54,8 +54,8 @@ function formatBooks(payload: unknown): string | null {
   const parsed = booksOf(payload);
   if (!parsed) return null;
   if (parsed.books.length === 0) return "No hay libros con esos datos.";
-  const intro = parsed.total === 1 ? "Hay 1 libro." : `Hay ${parsed.total} libros.`;
-  const note = parsed.books.length < parsed.total ? ` Estos son los primeros ${parsed.books.length}.` : "";
+  const intro = parsed.total === 1 ? "Encontré 1 libro." : `Encontré ${parsed.total} libros.`;
+  const note = parsed.books.length < parsed.total ? ` Te muestro los primeros ${parsed.books.length}.` : "";
   const blocks = parsed.books.map((book) => {
     const hojas = book.hojas ?? book.paginas ?? 0;
     const total = book.ejemplares ?? 0;
@@ -77,8 +77,8 @@ function formatLoans(payload: unknown): string | null {
   const loans = row.prestamos ?? [];
   if (loans.length === 0) return "No hay préstamos.";
   const total = row.total ?? loans.length;
-  const intro = total === 1 ? "Hay 1 préstamo." : `Hay ${total} préstamos.`;
-  const note = loans.length < total ? ` Estos son los primeros ${loans.length}.` : "";
+  const intro = total === 1 ? "Encontré 1 préstamo." : `Encontré ${total} préstamos.`;
+  const note = loans.length < total ? ` Te muestro los primeros ${loans.length}.` : "";
   const blocks = loans.map((loan) => {
     const lines = [`**${loan.libro ?? "Libro"}**`];
     if (loan.alumno) lines.push(`- Alumno: ${loan.alumno}`);

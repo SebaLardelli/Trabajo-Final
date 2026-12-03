@@ -19,9 +19,39 @@ Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (n�
 
 El navegador no llama al backend por su propia URL. El Static Site reescribe `/api/*` hacia el Web Service de este repositorio.
 
-## Cómo correrlo en local
+## Stack tecnológico
 
-Hacen falta Node 22, una base en MongoDB Atlas, una OAuth App de GitHub y un cliente OAuth de Google para el login social.
+| Capa | Tecnología |
+|---|---|
+| Lenguaje | TypeScript 5.9 en backend y frontend |
+| Backend | Node.js 22, Express 5, Mongoose 9, Zod 4 |
+| Base de datos | MongoDB Atlas |
+| Autenticación | Better Auth 1.7 (email y contraseña, GitHub, Google y plugin `admin` para roles y sesiones) |
+| Frontend | React 19, Vite 8, React Router 7, React Hook Form 7 con Zod, Tailwind CSS 4 |
+| Estado global | Redux Toolkit y RTK Query |
+| Asistente | LangChain 1.6 con Groq (`openai/gpt-oss-20b`), respuesta por SSE |
+| Correo | Nodemailer (SMTP) |
+| Despliegue | Render: Web Service para la API y Static Site para el frontend |
+
+## Arquitectura
+
+Monorepo con dos carpetas:
+
+- `backend/`: API REST en capas. `routes` define cada endpoint, `middlewares` verifica la sesión (`authMiddleware`), el rol (`requireRole`) y valida el body o la query con Zod (`validateBody`, `validateQuery`). `controllers` arma la respuesta HTTP, `services` y `lib` tienen la lógica de negocio y `models` son los esquemas de Mongoose. `agent/` tiene el asistente y sus herramientas, que usan los mismos servicios.
+- `frontend/`: SPA de React. `pages` son las vistas, `router` define las rutas públicas y privadas (`ProtectedRoute`), `store` tiene Redux Toolkit con RTK Query (`booksApi`, `loansApi`), `schemas` valida los formularios y `lib/auth-client.ts` es el cliente de Better Auth.
+
+Flujo de un pedido: formulario (React Hook Form + Zod) → RTK Query → `/api/...` → route → middlewares (sesión, rol, validación) → controller → service → modelo de Mongoose → MongoDB Atlas. Al terminar, RTK Query invalida la caché y la vista pública se actualiza.
+
+## Requisitos previos
+
+- Node.js 22 o superior y npm.
+- Un cluster de MongoDB Atlas (el plan gratuito alcanza) con su cadena de conexión.
+- Una OAuth App de GitHub (obligatoria para que arranque el backend).
+- Un cliente OAuth de Google (opcional).
+- Una clave de API de Groq para el asistente.
+- Un servidor SMTP para los avisos y el recupero de contraseña (opcional).
+
+## Cómo correrlo en local
 
 ```bash
 cd backend
