@@ -8,7 +8,8 @@ Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (n�
 
 | Integrante | Modelos |
 |---|---|
-| Seba Lardelli | Libro y préstamo |
+| Sebastian Lardelli | Libro y préstamo |
+| Alvaro Castellarin | Libro y préstamo |
 
 ## URLs
 
