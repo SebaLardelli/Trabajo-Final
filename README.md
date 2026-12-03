@@ -2,7 +2,7 @@
 
 Catálogo de la Biblioteca Central de la Universidad Abierta Interamericana, sede Rosario. El backend expone el CRUD de libros y de préstamos. Cada pedido pasa por routes, después por middlewares, controllers, services y models. Better Auth guarda usuarios y sesiones en MongoDB. El frontend es un sitio estático de React, con el estado del catálogo y de los préstamos en Redux Toolkit y RTK Query. Habla con la API por `/api` (proxy de Vite en local, rewrite de Render en producción). Un asistente, con LangChain y Groq, consulta esos mismos datos por herramientas.
 
-Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha) y disponible (booleano). **Préstamo**: alumno, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
+Hay dos modelos propios. **Libro**: título (texto), autor (texto), páginas (número), fecha de publicación (fecha), disponible (booleano) y tapa (URL de la imagen en el almacenamiento externo). **Préstamo**: alumno, libro, fecha de retiro, fecha límite y estado (activo, vencido o devuelto).
 
 ## Integrantes
 
@@ -30,6 +30,8 @@ El navegador no llama al backend por su propia URL. El Static Site reescribe `/a
 | Frontend | React 19, Vite 8, React Router 7, React Hook Form 7 con Zod, Tailwind CSS 4 |
 | Estado global | Redux Toolkit y RTK Query |
 | Asistente | LangChain 1.6 con Groq (`openai/gpt-oss-20b`), respuesta por SSE |
+| Imágenes | Multer (recepción en memoria), sharp (WebP y miniaturas) y AWS SDK v3 para almacenamiento compatible con S3 (Cloudflare R2, Supabase Storage o Amazon S3) |
+| Documentación | Swagger 2.0 con swagger-ui-express en `/api/docs` |
 | Correo | Nodemailer (SMTP) |
 | Despliegue | Render: Web Service para la API y Static Site para el frontend |
 
@@ -97,6 +99,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 | `GITHUB_CLIENT_SECRET` | Client secret de la OAuth App de GitHub. |
 | `GOOGLE_CLIENT_ID` | Client ID del cliente OAuth de Google. Si falta, el servidor arranca y Google queda desactivado. |
 | `GOOGLE_CLIENT_SECRET` | Client secret del cliente OAuth de Google. |
+| `STORAGE_ENDPOINT` | Endpoint S3 del almacenamiento de tapas. R2: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. Supabase: `https://<PROYECTO>.supabase.co/storage/v1/s3`. Si faltan las variables `STORAGE_*`, el servidor arranca y la carga de tapas responde 503. |
+| `STORAGE_REGION` | Región. `auto` en R2; la del proyecto en Supabase o S3 (por ejemplo `us-east-1`). |
+| `STORAGE_BUCKET` | Nombre del bucket. |
+| `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Claves S3 con permiso de escritura en ese bucket. No se commitean. |
+| `STORAGE_PUBLIC_URL` | URL pública de lectura del bucket, sin `/` final. R2: la URL `r2.dev` o un dominio propio. Supabase: `https://<PROYECTO>.supabase.co/storage/v1/object/public/<BUCKET>`. |
 | `GROQ_API_KEY` | Clave del asistente. Solo en el backend. Sin ella el servidor no arranca. |
 | `GROQ_MODEL` | Modelo de Groq con tool calling. Si falta, usa `openai/gpt-oss-20b`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Correo de los avisos. Si quedan vacías, el aviso igual se guarda en la app. |
@@ -106,6 +113,13 @@ Callback de GitHub: `{BETTER_AUTH_URL}/api/auth/callback/github`. Hacen falta do
 Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo cliente de Google alcanza para local y producción: acepta varias redirect URI.
 
 ## Endpoints
+
+La API está documentada con **Swagger 2.0** y se sirve desde el backend:
+
+- Interfaz: `/api/docs` (en producción, https://trabajo-final-1-is5j.onrender.com/api/docs).
+- Especificación en JSON: `/api/docs.json`.
+
+La especificación está en `backend/src/docs/swagger.ts`. Para probar rutas privadas desde la interfaz, iniciá sesión en el mismo sitio: la cookie de sesión se manda sola.
 
 | Método | Ruta | Rol |
 |---|---|---|
@@ -117,6 +131,8 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 | DELETE | `/api/books/:id` | admin. Baja lógica: marca `deletedAt` y el libro deja de listarse |
 | DELETE | `/api/books/:id?hard=true` | admin. Baja física: borra el documento |
 | PATCH | `/api/books/:id/loan` | sesión, con las reglas de préstamo |
+| PUT | `/api/books/:id/cover` | admin. Sube o reemplaza la tapa (`multipart/form-data`, campo `cover`) |
+| DELETE | `/api/books/:id/cover` | admin. Quita la tapa |
 | GET | `/api/loans` | admin |
 | GET | `/api/loans/mine` | sesión |
 | GET | `/api/loans/:id` | admin |
@@ -138,6 +154,17 @@ Callback de Google: `{BETTER_AUTH_URL}/api/auth/callback/google`. Un solo client
 | POST | `/api/auth/admin/list-user-sessions` | admin |
 | POST | `/api/auth/admin/revoke-user-session` | admin |
 | POST | `/api/agent/chat` | sesión. Respuesta SSE del asistente |
+
+### Tapas de los libros
+
+El admin sube la tapa desde el formulario del libro. La imagen pasa por dos compresiones:
+
+1. En el navegador se achica a 1200 px como máximo y se pasa a WebP antes de subirla, así la subida es rápida (una foto de 4 MB queda en unos 150 KB).
+2. En el servidor, con `sharp`, se recorta a 2:3, se convierte a WebP sin metadatos (EXIF, GPS) y se generan dos tamaños: 600×900 para el detalle y 160×240 para las tarjetas del catálogo.
+
+Las dos versiones se suben al almacenamiento de objetos (compatible con S3: Cloudflare R2, Supabase Storage o Amazon S3) con un nombre que incluye el hash del contenido y `Cache-Control: public, max-age=31536000, immutable`, así el navegador no las vuelve a descargar. En MongoDB se guardan solo las URLs (`coverUrl` y `coverThumbUrl`). Al reemplazar o quitar una tapa, o al hacer la baja física del libro, los archivos viejos se borran del bucket.
+
+En el catálogo las tapas cargan en diferido (`loading="lazy"`) y con medidas fijas, así la página no salta. Si un libro no tiene tapa, se muestra el lomo de color con sus iniciales.
 
 `GET /api/books` acepta `search`, `available` (`true` o `false`), `faculty`, `career`, `page` y `limit`.
 

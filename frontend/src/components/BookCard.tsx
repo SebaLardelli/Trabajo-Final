@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { publishedYear } from "../lib/days";
-import { spineColor } from "../lib/spine";
+import { BookCover } from "./BookCover";
 import { bookStock } from "../lib/stock";
 import type { Book } from "../types/book";
 
@@ -18,13 +18,15 @@ export const BookCard = ({ book }: { book: Book }) => {
 
   return (
     <Link to={`/libros/${book._id}`} className="hover-lift panel flex h-full items-center gap-4 p-4">
-      <span
-        className="grid h-20 w-14 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white transition duration-500 group-hover:scale-105"
-        style={{ background: spineColor(book.title) }}
-        aria-hidden
-      >
-        {initials(book.title)}
-      </span>
+      <BookCover
+        title={book.title}
+        src={book.coverThumbUrl}
+        width={160}
+        height={240}
+        className="h-20 w-14 shrink-0 rounded-xl"
+        fallback={initials(book.title)}
+        fallbackClassName="grid h-20 w-14 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white transition duration-500 group-hover:scale-105"
+      />
       <div className="min-w-0">
         <span
           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${

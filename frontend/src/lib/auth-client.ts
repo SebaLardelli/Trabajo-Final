@@ -23,7 +23,7 @@ interface SessionState {
 
 interface AuthResult {
   data?: { url?: string; redirect?: boolean } | null;
-  error: { message?: string; code?: string } | null;
+  error: { message?: string; code?: string; status?: number } | null;
 }
 
 // Better Auth 1.7 infiere la sesion como `never` cuando getSession exige argumentos.

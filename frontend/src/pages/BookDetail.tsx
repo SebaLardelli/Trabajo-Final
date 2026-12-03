@@ -5,7 +5,7 @@ import { getErrorMessage } from "../lib/api";
 import { useSession } from "../lib/auth-client";
 import { demoBorrow, demoLoans, demoReturn } from "../lib/demo-loans";
 import { formatDay, formatPublished } from "../lib/days";
-import { spineColor } from "../lib/spine";
+import { BookCover } from "../components/BookCover";
 import { gaveBook, tookBook } from "../lib/notice-copy";
 import { bookStock } from "../lib/stock";
 import { useGetBookQuery } from "../store/booksApi";
@@ -102,13 +102,16 @@ export const BookDetail = () => {
 
   return (
     <article className="panel grid max-w-3xl gap-6 p-6 sm:grid-cols-[8rem_1fr] sm:p-8">
-      <div
-        className="grid h-44 place-items-center rounded-2xl text-3xl font-semibold text-white sm:h-auto"
-        style={{ background: spineColor(book.title) }}
-        aria-hidden
-      >
-        {book.title.slice(0, 1)}
-      </div>
+      <BookCover
+        title={book.title}
+        src={book.coverUrl}
+        width={600}
+        height={900}
+        priority
+        className="mx-auto aspect-[2/3] w-32 rounded-2xl shadow-sm sm:w-full"
+        fallback={book.title.slice(0, 1)}
+        fallbackClassName="grid h-44 place-items-center rounded-2xl text-3xl font-semibold text-white sm:h-auto"
+      />
       <div>
         <span
           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${

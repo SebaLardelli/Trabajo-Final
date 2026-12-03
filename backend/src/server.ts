@@ -11,6 +11,8 @@ import { ensureFixedAdmin } from "./lib/fixed-admin.js";
 import { reconcileStock } from "./lib/loan-policy.js";
 import { seedLibrary } from "./lib/seed-library.js";
 import Book from "./models/Book.js";
+import swaggerUi from "swagger-ui-express";
+import { swaggerSpec } from "./docs/swagger.js";
 
 const app = express();
 const PORT: number = Number(process.env.PORT) || 3000;
@@ -24,6 +26,12 @@ const NODE_ENV: Environment = (process.env.NODE_ENV as Environment) ?? "developm
 // "*splat" es el comodin de Express 5.
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
+
+// Documentación Swagger 2.0: interfaz en /api/docs y especificación en /api/docs.json.
+app.get("/api/docs.json", (_req: Request, res: Response) => {
+  res.json(swaggerSpec);
+});
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, { customSiteTitle: "Biblioteca UAI API" }));
 
 app.use("/api/books", booksRouter);
 app.use("/api/agent", agentRouter);

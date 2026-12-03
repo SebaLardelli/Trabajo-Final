@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Link, Navigate, useLocation, useNavigate, type Location } from "react-router";
@@ -6,6 +6,7 @@ import { GitHubIcon, GoogleIcon } from "../components/BrandIcons";
 import { UaiMark } from "../components/UaiMark";
 import { authClient, fetchSession, signIn, useSession, type SocialProvider } from "../lib/auth-client";
 import { classifySocialReturn } from "../lib/signup-flow";
+import { useBackendWarmup, useResetOnPageRestore } from "../lib/warmup";
 import { loginSchema, type LoginFormValues } from "../schemas/auth.schema";
 
 export const Login = () => {
@@ -23,6 +24,10 @@ export const Login = () => {
   });
 
   const [socialError, setSocialError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<SocialProvider | null>(null);
+  const backend = useBackendWarmup();
+  const clearConnecting = useCallback(() => setConnecting(null), []);
+  useResetOnPageRestore(clearConnecting);
   const from = (location.state as { from?: Location } | null)?.from?.pathname ?? "/";
   const afterLogin = (role: string | null | undefined) => (from !== "/" ? from : role === "admin" ? "/admin" : "/");
   const params = new URLSearchParams(location.search);
@@ -67,12 +72,18 @@ export const Login = () => {
 
   const handleSocial = async (provider: SocialProvider) => {
     setSocialError(null);
+    setConnecting(provider);
     const { data, error } = await signIn.social({
       provider,
       callbackURL: from === "/" ? "/entrada" : from,
       errorCallbackURL: `/login?provider=${provider}`,
     });
     if (data?.url || data?.redirect || !error) return;
+    setConnecting(null);
+    if ((error.status ?? 0) >= 500) {
+      setSocialError("El servidor todavía está iniciando. Esperá unos segundos y probá de nuevo.");
+      return;
+    }
     const kind = classifySocialReturn(`${error.code ?? ""} ${error.message ?? ""}`);
     if (kind === "no-account") {
       navigate(`/register?provider=${provider}&alta=1`);
@@ -126,14 +137,19 @@ export const Login = () => {
             {isSubmitting ? "Ingresando..." : mustLinkSocial ? "Ingresar y vincular" : "Ingresar"}
           </button>
         </form>
-        <button type="button" onClick={() => void handleSocial("github")} className="btn-ghost mt-3 inline-flex w-full items-center justify-center gap-2.5">
+        <button type="button" disabled={connecting !== null} onClick={() => void handleSocial("github")} className="btn-ghost mt-3 inline-flex w-full items-center justify-center gap-2.5 disabled:cursor-wait disabled:opacity-60">
           <GitHubIcon />
-          Entrar con GitHub
+          {connecting === "github" ? "Conectando con GitHub…" : "Entrar con GitHub"}
         </button>
-        <button type="button" onClick={() => void handleSocial("google")} className="btn-ghost mt-2 inline-flex w-full items-center justify-center gap-2.5">
+        <button type="button" disabled={connecting !== null} onClick={() => void handleSocial("google")} className="btn-ghost mt-2 inline-flex w-full items-center justify-center gap-2.5 disabled:cursor-wait disabled:opacity-60">
           <GoogleIcon />
-          Entrar con Google
+          {connecting === "google" ? "Conectando con Google…" : "Entrar con Google"}
         </button>
+        {backend === "waking" && (
+          <p role="status" className="mt-3 text-center text-sm text-muted">
+            El servidor se está iniciando. Puede tardar cerca de un minuto la primera vez.
+          </p>
+        )}
         {socialError && <p className="alert mt-3">{socialError}</p>}
         <p className="mt-6 text-center text-sm text-muted">
           ¿No tenés cuenta?{" "}

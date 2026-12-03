@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
@@ -7,6 +7,7 @@ import { UaiMark } from "../components/UaiMark";
 import { CAREERS, FACULTIES } from "../data/uai";
 import { signIn, signUp, useSession, type SocialProvider } from "../lib/auth-client";
 import { classifySocialReturn, rememberedSignupCareer, rememberSignupCareer, signupNotice } from "../lib/signup-flow";
+import { useBackendWarmup, useResetOnPageRestore } from "../lib/warmup";
 import { registerSchema, type RegisterFormValues } from "../schemas/auth.schema";
 
 export const Register = () => {
@@ -26,6 +27,10 @@ export const Register = () => {
   });
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<SocialProvider | null>(null);
+  const backend = useBackendWarmup();
+  const clearConnecting = useCallback(() => setConnecting(null), []);
+  useResetOnPageRestore(clearConnecting);
   const [params] = useSearchParams();
   const arrivedProvider: SocialProvider | null = params.get("provider") === "google" ? "google" : params.get("provider") === "github" ? "github" : null;
   const careerReady = CAREERS.some((item) => item.name === watch("career"));
@@ -56,6 +61,7 @@ export const Register = () => {
       return;
     }
     rememberSignupCareer(career.name);
+    setConnecting(provider);
     const { error } = await signIn.social({
       provider,
       callbackURL: "/",
@@ -64,6 +70,11 @@ export const Register = () => {
       additionalData: { career: career.name, faculty: career.faculty },
     });
     if (error) {
+      setConnecting(null);
+      if ((error.status ?? 0) >= 500) {
+        setNotice("El servidor todavía está iniciando. Esperá unos segundos y probá de nuevo.");
+        return;
+      }
       const kind = classifySocialReturn(`${error.code ?? ""} ${error.message ?? ""}`);
       setNotice(signupNotice(kind, provider, false) ?? "Elegí la carrera y tocá el botón de nuevo.");
     }
@@ -147,22 +158,27 @@ export const Register = () => {
         </form>
         <button
           type="button"
-          disabled={!careerReady}
+          disabled={!careerReady || connecting !== null}
           onClick={() => void handleSocial("github")}
           className="btn-ghost mt-3 inline-flex w-full items-center justify-center gap-2.5 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <GitHubIcon />
-          Registrarme con GitHub
+          {connecting === "github" ? "Conectando con GitHub…" : "Registrarme con GitHub"}
         </button>
         <button
           type="button"
-          disabled={!careerReady}
+          disabled={!careerReady || connecting !== null}
           onClick={() => void handleSocial("google")}
           className="btn-ghost mt-2 inline-flex w-full items-center justify-center gap-2.5 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <GoogleIcon />
-          Registrarme con Google
+          {connecting === "google" ? "Conectando con Google…" : "Registrarme con Google"}
         </button>
+        {backend === "waking" && (
+          <p role="status" className="mt-3 text-center text-sm text-muted">
+            El servidor se está iniciando. Puede tardar cerca de un minuto la primera vez.
+          </p>
+        )}
         {!careerReady && (
           <p className="mt-3 flex items-center justify-center gap-2 text-center text-sm font-semibold text-accent">
             <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 shrink-0 fill-accent">

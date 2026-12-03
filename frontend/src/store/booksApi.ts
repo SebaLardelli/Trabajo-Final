@@ -72,6 +72,24 @@ export const booksApi = libraryApi.injectEndpoints({
         { type: "Loan", id: "SUMMARY" },
       ],
     }),
+    uploadCover: build.mutation<Book, { id: string; file: File }>({
+      query: ({ id, file }) => {
+        const body = new FormData();
+        body.append("cover", file);
+        return { url: `/books/${id}/cover`, method: "PUT", body };
+      },
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "Book", id },
+        { type: "Book", id: "LIST" },
+      ],
+    }),
+    removeCover: build.mutation<Book, string>({
+      query: (id) => ({ url: `/books/${id}/cover`, method: "DELETE" }),
+      invalidatesTags: (_result, _error, id) => [
+        { type: "Book", id },
+        { type: "Book", id: "LIST" },
+      ],
+    }),
     loanBook: build.mutation<Book, { id: string; available: boolean }>({
       query: ({ id, available }) => ({ url: `/books/${id}/loan`, method: "PATCH", body: { available } }),
       invalidatesTags: (_result, _error, { id }) => [
@@ -92,4 +110,6 @@ export const {
   useUpdateBookMutation,
   useDeleteBookMutation,
   useLoanBookMutation,
+  useUploadCoverMutation,
+  useRemoveCoverMutation,
 } = booksApi;

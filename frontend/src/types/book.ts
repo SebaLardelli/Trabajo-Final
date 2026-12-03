@@ -9,6 +9,8 @@ export interface Book {
   onLoan?: number;
   faculty?: string;
   career?: string;
+  coverUrl?: string | null;
+  coverThumbUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }

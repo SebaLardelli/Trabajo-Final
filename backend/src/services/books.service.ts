@@ -5,6 +5,8 @@ import { isDuplicateKeyError } from "../lib/is-duplicate-key-error.js";
 import { countActiveLoans, refreshStock } from "../lib/loan-policy.js";
 import { CreateBookInput, ListBooksQuery, UpdateBookInput } from "../schemas/book.schema.js";
 import { Paginated } from "../types/pagination.types.js";
+import { CoverError, processCover } from "../lib/cover-image.js";
+import { deleteObjects, isStorageConfigured, uploadObject } from "../lib/storage.js";
 
 export class BookError extends Error {
   constructor(
@@ -106,10 +108,45 @@ export async function deleteBook(id: string, hard = false) {
   }
   if (hard) {
     await book.deleteOne();
+    await deleteObjects([book.coverUrl, book.coverThumbUrl]);
     return book;
   }
   book.deletedAt = new Date();
   book.available = false;
   await book.save();
+  return book;
+}
+
+export async function setBookCover(id: string, file: Buffer | undefined) {
+  if (!isStorageConfigured()) throw new BookError(503, "La carga de tapas no está configurada en el servidor.");
+  if (!file || file.length === 0) throw new BookError(400, "Elegí una imagen para la tapa");
+  const book = await getBook(id);
+  let cover;
+  try {
+    cover = await processCover(file);
+  } catch (error) {
+    if (error instanceof CoverError) throw new BookError(400, error.message);
+    throw error;
+  }
+  const base = `covers/${book._id.toString()}/${cover.hash}`;
+  const [coverUrl, coverThumbUrl] = await Promise.all([
+    uploadObject(`${base}.webp`, cover.full, "image/webp"),
+    uploadObject(`${base}-thumb.webp`, cover.thumb, "image/webp"),
+  ]);
+  const previous = [book.coverUrl, book.coverThumbUrl].filter((url) => url !== coverUrl && url !== coverThumbUrl);
+  book.coverUrl = coverUrl;
+  book.coverThumbUrl = coverThumbUrl;
+  await book.save();
+  await deleteObjects(previous);
+  return book;
+}
+
+export async function removeBookCover(id: string) {
+  const book = await getBook(id);
+  const previous = [book.coverUrl, book.coverThumbUrl];
+  book.coverUrl = null;
+  book.coverThumbUrl = null;
+  await book.save();
+  await deleteObjects(previous);
   return book;
 }

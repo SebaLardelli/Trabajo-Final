@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookForm } from "../components/BookForm";
+import { BookForm, type CoverChange } from "../components/BookForm";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { catalogAuthors, filterDemoBooks } from "../data/catalog";
 import { CAREERS } from "../data/uai";
@@ -7,7 +7,14 @@ import { getErrorMessage } from "../lib/api";
 import { formatPublished } from "../lib/days";
 import type { BookFormValues } from "../schemas/book.schema";
 import { bookStock } from "../lib/stock";
-import { useCreateBookMutation, useDeleteBookMutation, useListBooksQuery, useUpdateBookMutation } from "../store/booksApi";
+import {
+  useCreateBookMutation,
+  useDeleteBookMutation,
+  useListBooksQuery,
+  useRemoveCoverMutation,
+  useUpdateBookMutation,
+  useUploadCoverMutation,
+} from "../store/booksApi";
 import { useLoanSummaryQuery } from "../store/loansApi";
 import type { Book } from "../types/book";
 
@@ -50,6 +57,8 @@ export const Admin = () => {
   const [pendingDelete, setPendingDelete] = useState<{ book: Book; hard: boolean } | null>(null);
   const [createBook] = useCreateBookMutation();
   const [updateBook] = useUpdateBookMutation();
+  const [uploadCover] = useUploadCoverMutation();
+  const [removeCover] = useRemoveCoverMutation();
   const [deleteBook, deleteState] = useDeleteBookMutation();
 
   useEffect(() => {
@@ -123,15 +132,19 @@ export const Admin = () => {
     setSortDir("asc");
   };
 
-  const handleSave = async (values: BookFormValues) => {
+  const handleSave = async (values: BookFormValues, cover: CoverChange) => {
     if (editing?._id.startsWith("demo-")) {
       setError("Estos libros son los que se ven en el inicio. Se pueden editar cuando quedan guardados en la base.");
       return;
     }
-    if (editing) {
-      await updateBook({ id: editing._id, values }).unwrap();
-    } else {
-      await createBook(values).unwrap();
+    const saved = editing ? await updateBook({ id: editing._id, values }).unwrap() : await createBook(values).unwrap();
+    try {
+      if (cover.file) await uploadCover({ id: saved._id, file: cover.file }).unwrap();
+      else if (cover.remove) await removeCover(saved._id).unwrap();
+    } catch (err) {
+      // El libro ya quedó guardado: el formulario pasa a editarlo para reintentar solo la tapa.
+      setEditing(saved);
+      throw new Error(`El libro se guardó, pero la tapa no: ${getErrorMessage(err)}`);
     }
     setEditing(null);
     setFormOpen(false);

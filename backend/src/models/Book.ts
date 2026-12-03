@@ -10,6 +10,8 @@ export interface IBook {
   onLoan: number;
   faculty: string;
   career: string;
+  coverUrl: string | null;
+  coverThumbUrl: string | null;
   deletedAt: Date | null;
 }
 
@@ -66,6 +68,17 @@ const bookSchema = new Schema<IBookDocument>(
       required: [true, "La carrera es obligatoria"],
       trim: true,
       maxlength: [140, "La carrera no puede superar 140 caracteres"],
+    },
+    // Solo URLs: la imagen vive en el almacenamiento de objetos (S3/R2), no en la base.
+    coverUrl: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    coverThumbUrl: {
+      type: String,
+      default: null,
+      trim: true,
     },
     deletedAt: {
       type: Date,
